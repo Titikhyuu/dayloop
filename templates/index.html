@@ -14,7 +14,7 @@
 <title>DayLoop</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script>
 // Apply the saved theme before the page paints, so there is no flash of the wrong colors.
 (function () {
@@ -30,7 +30,7 @@
     color-scheme:light;
     --haze:#f7f6fb; --ink:#2d2a3e; --muted:#6d6985; --line:#e8e5f1; --soft:#f0eef8; --track:#e9e6f4;
     --card:#ffffff; --seg:#ece9f6; --shadow:rgba(45,42,62,.1);
-    --lilac:#6e60d8; --lilac-dk:#5f51c9; --lilac-bg:#e8e4fb; --on-lilac:#ffffff;
+    --lilac:#5b6cf0; --lilac-dk:#4a5ae0; --lilac-bg:#e4e8fe; --on-lilac:#ffffff; --glow:rgba(91,108,240,.10);
     --mint:#8fdab9; --danger:#b3394f; --danger-bg:#fdf0f3;
     --health-bg:#def5ea; --health:#27704f;   --study-bg:#e8e4fb;  --study:#4f41b8;
     --work-bg:#dcefff;   --work:#25609c;     --personal-bg:#fde4ee; --personal:#a53a70;
@@ -39,13 +39,13 @@
     --check-border:rgba(45,42,62,.4); --dd-off:rgba(45,42,62,.35); --note-bg:rgba(255,255,255,.7);
     --full-bg:#8fdab9; --full-fg:#14503a; --part-bg:#ffe59a; --part-fg:#6b4f00;
     --miss-bg:#ffc4b0; --miss-fg:#8f3d14; --none-bg:#f1eff8;
-    --font:"Figtree",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --font:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
   }
   :root[data-theme="dark"] {
     color-scheme:dark;
     --haze:#15141d; --ink:#ecebf6; --muted:#a29fbb; --line:#2d2b3f; --soft:#262438; --track:#2f2d45;
     --card:#1e1c2c; --seg:#232136; --shadow:rgba(0,0,0,.4);
-    --lilac:#8c80f2; --lilac-dk:#a095f5; --lilac-bg:#2f2b58; --on-lilac:#15141d;
+    --lilac:#8b97ff; --lilac-dk:#a3adff; --lilac-bg:#262b58; --on-lilac:#15141d; --glow:rgba(139,151,255,.13);
     --mint:#4fbf92; --danger:#f08a9d; --danger-bg:#3a2029;
     --health-bg:#1c3a2e; --health:#7fd9b1;   --study-bg:#2e2a58;  --study:#b7aff8;
     --work-bg:#1c3348;   --work:#8fc6f4;     --personal-bg:#44253a; --personal:#f4a6cb;
@@ -57,22 +57,24 @@
   }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
-  body { margin:0; background:var(--haze); color:var(--ink); font-family:var(--font); line-height:1.5;
-         -webkit-font-smoothing:antialiased; font-size:16px; }
+  body { margin:0; background:radial-gradient(900px 360px at 50% -140px, var(--glow), transparent) no-repeat, var(--haze); color:var(--ink); font-family:var(--font); line-height:1.5;
+         -webkit-font-smoothing:antialiased; font-size:15.5px; }
   :focus-visible { outline:2px solid var(--lilac); outline-offset:3px; }
-  .page { max-width:720px; margin:0 auto; padding:28px 20px 96px; }
+  .page { max-width:760px; margin:0 auto; padding:32px 22px 110px; }
 
   /* Header */
   .top { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:44px; }
   .brand { display:flex; align-items:center; gap:10px; font-size:17px; font-weight:600; }
-  .mark { width:30px; height:30px; border-radius:10px; background:var(--lilac); display:grid; place-items:center; }
-  .who { display:flex; align-items:center; gap:12px; }
+  .mark { width:30px; height:30px; border-radius:10px; background:linear-gradient(135deg, var(--lilac), var(--lilac-dk)); display:grid; place-items:center; }
+  .who { display:flex; align-items:center; gap:10px; }
+  .who .chipbtn { width:36px; height:36px; padding:0; display:inline-grid; place-items:center; border-radius:50%; }
+  .who .chipbtn svg { flex:none; }
   .avatar { width:32px; height:32px; border-radius:50%; background:var(--lilac-bg); color:var(--lilac-dk);
             display:grid; place-items:center; font-weight:600; font-size:14px; }
   .textbtn { background:none; border:none; padding:4px 2px; font:inherit; font-size:14px; color:var(--muted); cursor:pointer; }
   .textbtn:hover { color:var(--ink); text-decoration:underline; }
 
-  .hello { font-size:36px; font-weight:500; letter-spacing:-.025em; line-height:1.1; margin:0; }
+  .hello { font-size:38px; font-weight:600; letter-spacing:-.03em; line-height:1.1; margin:0; }
   .date { color:var(--muted); margin:8px 0 28px; }
 
   /* Navigation */
@@ -83,8 +85,8 @@
   .seg button[aria-selected="true"] { background:var(--card); color:var(--ink); font-weight:500;
                                       box-shadow:0 1px 2px var(--shadow); }
 
-  h2 { font-size:19px; font-weight:500; letter-spacing:-.01em; margin:0; }
-  .listhead { display:flex; justify-content:space-between; align-items:baseline; margin:30px 0 14px; }
+  h2 { font-size:18px; font-weight:600; letter-spacing:-.01em; margin:0; }
+  .listhead { display:flex; justify-content:space-between; align-items:baseline; margin:36px 0 16px; }
 
   /* Category filter chips */
   .filters { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 18px; }
@@ -92,6 +94,12 @@
            font-size:13.5px; color:var(--muted); cursor:pointer; }
   .fchip:hover { color:var(--ink); border-color:var(--lilac); }
   .fchip.on { background:var(--lilac); border-color:var(--lilac); color:var(--on-lilac); font-weight:500; }
+  .filters .fselect { width:auto; min-width:180px; padding:8px 38px 8px 16px; border-radius:99px; cursor:pointer;
+        background-color:var(--card); border:1px solid var(--line); font-size:14px; font-weight:500; color:var(--ink);
+        appearance:none; -webkit-appearance:none;
+        background-image:linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+        background-position:calc(100% - 20px) 55%, calc(100% - 15px) 55%; background-size:5px 5px, 5px 5px; background-repeat:no-repeat; }
+  .filters .fselect:hover { border-color:var(--lilac); }
 
   /* Day navigation (Today tab) */
   .daynav { display:flex; align-items:center; gap:10px; margin:0 0 18px; flex-wrap:wrap; }
@@ -110,9 +118,9 @@
                 transition:width .5s cubic-bezier(.2,.7,.2,1); }
 
   /* Routine rows: tinted by category, they go quiet when done */
-  .stack { display:flex; flex-direction:column; gap:10px; }
+  .stack { display:flex; flex-direction:column; gap:12px; }
   .pebble { --bg:var(--general-bg); --tone:var(--general); background:var(--bg); border:1px solid transparent;
-            border-radius:18px; padding:16px 18px; display:grid; grid-template-columns:auto 1fr auto; gap:6px 14px;
+            border-radius:20px; padding:18px 20px; display:grid; grid-template-columns:auto 1fr auto; gap:6px 14px;
             align-items:start; }
   .cat-health { --bg:var(--health-bg); --tone:var(--health); }
   .cat-study { --bg:var(--study-bg); --tone:var(--study); }
@@ -135,7 +143,7 @@
   .pebble.done { background:var(--card); border-color:var(--line); }
   .pebble.skipped { background:var(--card); border:1px dashed var(--dash); }
   .pebble.paused { opacity:.72; }
-  .ttl { font-size:17px; font-weight:500; line-height:1.35; }
+  .ttl { font-size:16.5px; font-weight:600; line-height:1.35; }
   .pebble.done .ttl { color:var(--muted); text-decoration:line-through; }
   .pebble.skipped .ttl { color:var(--muted); }
   .meta { display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:14px; color:var(--muted); margin-top:2px; }
@@ -168,15 +176,16 @@
   .pebble.done .noteinput, .pebble.skipped .noteinput { background:var(--soft); }
 
   /* Schedule */
-  .sheet { background:var(--card); border:1px solid var(--line); border-radius:24px; padding:26px; }
-  .sheet.editing { border-color:var(--lilac); box-shadow:0 0 0 3px rgba(110,96,216,.14); }
+  .sheet { background:var(--card); border:1px solid var(--line); border-radius:26px; padding:28px;
+           box-shadow:0 1px 2px var(--shadow), 0 14px 30px -22px var(--shadow); }
+  .sheet.editing { border-color:var(--lilac); box-shadow:0 0 0 3px rgba(91,108,240,.14); }
   .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin:18px 0; }
   .grid .field:first-child { grid-column:1 / -1; }
   label, .lbl { display:block; font-size:13px; font-weight:500; color:var(--muted); margin-bottom:6px; }
   input[type=text], input[type=time], input[type=date], input[type=number], select { width:100%; padding:11px 14px;
         background:var(--soft); border:1px solid transparent; border-radius:12px; color:var(--ink); font:inherit; font-size:15px; }
   input[type=text]:focus, input[type=time]:focus, input[type=date]:focus, input[type=number]:focus, select:focus {
-        outline:none; border-color:var(--lilac); background:var(--card); box-shadow:0 0 0 3px rgba(110,96,216,.18); }
+        outline:none; border-color:var(--lilac); background:var(--card); box-shadow:0 0 0 3px rgba(91,108,240,.18); }
   .chips { display:flex; gap:6px; flex-wrap:wrap; }
   .chip input { position:absolute; opacity:0; pointer-events:none; }
   .chip span { display:inline-block; padding:7px 15px; border-radius:99px; background:var(--soft); font-size:14px;
@@ -303,6 +312,20 @@
   .cell { position:relative; }
   .cell .dn { position:absolute; top:3px; left:6px; font-size:10px; font-weight:500; opacity:.7; }
 
+  /* Motion and button polish */
+  .btn, .btn-ghost, .chipbtn, .fchip, .textbtn, .seg button, .subseg button, .check, .noteinput {
+    transition:background .18s ease, color .18s ease, border-color .18s ease, box-shadow .18s ease, transform .12s ease; }
+  .btn { box-shadow:0 8px 16px -10px var(--lilac); }
+  .btn:hover { transform:translateY(-1px); box-shadow:0 12px 20px -12px var(--lilac); }
+  .btn:active, .btn-ghost:active, .chipbtn:active, .fchip:active { transform:scale(.97); }
+  .chipbtn:hover { transform:translateY(-1px); }
+  .pebble { transition:transform .18s ease, box-shadow .18s ease; }
+  .pebble:hover { transform:translateY(-1px); box-shadow:0 10px 22px -16px var(--shadow); }
+  .check:checked { animation:pop .28s ease; }
+  @keyframes pop { 0% { transform:scale(.85); } 60% { transform:scale(1.12); } 100% { transform:scale(1); } }
+  .tab:not([hidden]), #rep-overview:not([hidden]), #rep-summary:not([hidden]) { animation:fadeup .28s ease; }
+  @keyframes fadeup { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+
   @media (max-width:560px) {
     .page { padding:20px 16px 80px; }
     .top { margin-bottom:32px; }
@@ -323,9 +346,10 @@
     .bars.many .bcol .pc { font-size:10px; }
     .subseg button { padding:6px 12px; }
     .cell { height:38px; font-size:11.5px; }
-    .who { gap:8px; }
+    .who { gap:6px; }
+    .who .chipbtn { width:34px; height:34px; }
   }
-  @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
+  @media (prefers-reduced-motion:reduce) { * { transition:none !important; animation:none !important; } }
 </style>
 </head>
 <body>
@@ -342,8 +366,8 @@
     </div>
     <div class="who">
       <span class="avatar" id="avatar">?</span>
-      <button class="textbtn" id="theme-btn" type="button">Dark mode</button>
-      <button class="textbtn" onclick="logout()">Sign out</button>
+      <button class="chipbtn" id="theme-btn" type="button">Dark mode</button>
+      <button class="chipbtn" type="button" onclick="logout()" aria-label="Sign out" title="Sign out"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>
     </div>
   </header>
 
@@ -554,9 +578,16 @@ document.getElementById("today-date").textContent =
   new Date().toLocaleDateString(undefined, { weekday:"long", day:"numeric", month:"long", year:"numeric" });
 
 /* ---------- theme ---------- */
+const THEME_ICON = inner => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">INNER</svg>'.replace("INNER", inner);
+const MOON = THEME_ICON('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>');
+const SUN = THEME_ICON('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>');
 function applyThemeButton() {
   const dark = document.documentElement.dataset.theme === "dark";
-  document.getElementById("theme-btn").textContent = dark ? "Light mode" : "Dark mode";
+  const tb = document.getElementById("theme-btn");
+  const label = dark ? "Switch to light mode" : "Switch to dark mode";
+  tb.innerHTML = dark ? SUN : MOON;
+  tb.setAttribute("aria-label", label);
+  tb.title = label;
   document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#15141d" : "#f7f6fb");
 }
 document.getElementById("theme-btn").addEventListener("click", () => {
@@ -630,19 +661,22 @@ function renderFilters() {
     box.innerHTML = "";
     if (knownCats.length < 2) { box.hidden = true; return; }
     box.hidden = false;
-    [["", "All"], ...knownCats.map(c => [c, cap(c)])].forEach(([val, label]) => {
-      const b = el("button", "fchip" + (val === catFilter ? " on" : ""), label);
-      b.type = "button";
-      b.setAttribute("aria-pressed", String(val === catFilter));
-      b.addEventListener("click", () => {
-        catFilter = val;
-        renderFilters();
-        renderToday();
-        loadStats();
-        if (repPeriod !== "overview" && !document.getElementById("tab-progress").hidden) loadSummary();
-      });
-      box.append(b);
+    const sel = el("select", "fselect");
+    sel.setAttribute("aria-label", "Filter by category");
+    [["", "All categories"], ...knownCats.map(c => [c, cap(c)])].forEach(([val, label]) => {
+      const o = el("option", "", label);
+      o.value = val;
+      o.selected = val === catFilter;
+      sel.append(o);
     });
+    sel.addEventListener("change", () => {
+      catFilter = sel.value;
+      document.querySelectorAll(".fselect").forEach(x => { x.value = catFilter; });   // keep the Today and Reports dropdowns in step
+      renderToday();
+      loadStats();
+      if (repPeriod !== "overview" && !document.getElementById("tab-progress").hidden) loadSummary();
+    });
+    box.append(sel);
   });
 }
 const catQuery = () => catFilter ? "category=" + encodeURIComponent(catFilter) : "";
@@ -889,7 +923,7 @@ function renderWeek() {
 /* ---------- reports: shared helpers ---------- */
 function tier(rate) {
   if (rate >= 85) return { label: "Very consistent", color: "#4fbf92" };
-  if (rate >= 65) return { label: "Mostly consistent", color: "#6e60d8" };
+  if (rate >= 65) return { label: "Mostly consistent", color: "#5b6cf0" };
   if (rate >= 40) return { label: "Building the habit", color: "#5b9be0" };
   if (rate > 0) return { label: "Just getting started", color: "#f0a07f" };
   return { label: "Not started yet", color: "#e39a9a" };
