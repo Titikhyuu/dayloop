@@ -1,11 +1,14 @@
+import csv
+import io
 import os
+import re
 from datetime import date, datetime, timedelta
 from functools import wraps
 
 from bson import ObjectId
 from bson.errors import InvalidId
-from flask import (Flask, jsonify, redirect, render_template, request, send_from_directory,
-                   session)
+from flask import (Flask, Response, jsonify, redirect, render_template, request,
+                   send_from_directory, session)
 from pymongo import MongoClient
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -13,7 +16,9 @@ app = Flask(__name__)
 # Change this to any long random text before sharing/deploying the project
 app.secret_key = os.environ.get("SECRET_KEY", "dayloop-dev-secret-change-me")
 
-client = MongoClient("mongodb://localhost:27017")
+# The database address can be set with the MONGO_URI environment variable (for example a MongoDB Atlas link),
+# so passwords never have to be written in the code or uploaded to GitHub.
+client = MongoClient(os.environ.get("MONGO_URI", "mongodb://localhost:27017"))
 db = client["dayloop"]
 users = db["users"]
 routines = db["routines"]
@@ -21,6 +26,10 @@ logs = db["logs"]
 users.create_index("email", unique=True)
 
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+DEFAULT_DURATION = 30      # minutes, used when a routine has no duration yet
+MAX_BACKFILL_DAYS = 90     # how far back a past day can be filled in
+MAX_AHEAD_DAYS = 30        # how far ahead the Today page can preview upcoming days
 
 
 # ---------- helpers ----------
@@ -32,7 +41,10 @@ def serialize(doc):
 
 
 def is_due(routine, day):
+    """Is this routine scheduled on this date? Repeat is "daily", a list of day names, or "once" (one date)."""
     repeat = routine.get("repeat", "daily")
+    if repeat == "once":
+        return routine.get("date") == day.isoformat()
     return repeat == "daily" or DAYS[day.weekday()] in repeat
 
 
@@ -40,7 +52,50 @@ def days_of(repeat):
     """Turn a repeat rule ("daily" or ["mon", "wed"]) into a set of day names."""
     if repeat == "daily":
         return set(DAYS)
+    if repeat == "once":
+        return set()
     return {d for d in repeat if d in DAYS}
+
+
+def paused_on(routine, d):
+    """Was this routine paused on date d? Pauses are stored as ranges [from, to) so history stays correct."""
+    iso = d.isoformat()
+    for p in routine.get("paused_ranges", []):
+        if p["from"] <= iso and (p.get("to") is None or iso < p["to"]):
+            return True
+    return False
+
+
+def to_minutes(hhmm):
+    h, m = hhmm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def fmt_minutes(m):
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+def parse_day(value, ahead=0):
+    """A YYYY-MM-DD string sent by the page. Empty means today. None if invalid, too old, or more than
+    `ahead` days in the future (ticking, skipping and notes allow no future days; previews allow some)."""
+    today = date.today()
+    if not value:
+        return today
+    try:
+        d = date.fromisoformat(str(value))
+    except ValueError:
+        return None
+    if d > today + timedelta(days=ahead) or d < today - timedelta(days=MAX_BACKFILL_DAYS):
+        return None
+    return d
+
+
+def clean_note(value):
+    return " ".join(str(value or "").split())[:200]
+
+
+def by_category(mine, category):
+    return [r for r in mine if r.get("category", "general") == category] if category else mine
 
 
 def login_required(f):
@@ -137,42 +192,116 @@ def logout():
 @app.route("/api/me")
 @login_required
 def me():
+    try:
+        exists = users.find_one({"_id": ObjectId(session["user_id"])}, {"_id": 1})
+    except InvalidId:
+        exists = None
+    if not exists:  # the account was removed while the user was logged in
+        session.clear()
+        return jsonify({"error": "login required"}), 401
     return jsonify({"name": session["name"]})
 
 
 # ---------- routines API (always scoped to the logged-in user) ----------
-def read_routine_input(data):
-    """Validate and clean the routine fields sent by the page. Returns (fields, error)."""
+def read_routine_input(data, existing=None):
+    """Validate and clean the routine fields sent by the page. Returns (fields, error).
+    repeat is "daily", a list of day names, or "once" together with a date (YYYY-MM-DD).
+    """
     title = (data.get("title") or "").strip()
     if not title:
         return None, "Title is required."
-    repeat = data.get("repeat", "daily")  # "daily" or ["mon", "wed"]
-    if repeat != "daily":
+
+    time = str(data.get("time") or "08:00")
+    if not TIME_RE.match(time):
+        return None, "Enter a valid time."
+
+    try:
+        duration = int(data.get("duration") or DEFAULT_DURATION)
+    except (TypeError, ValueError):
+        return None, "Duration must be a number of minutes."
+    if not 5 <= duration <= 720:
+        return None, "Duration must be between 5 minutes and 12 hours."
+
+    repeat = data.get("repeat", "daily")
+    when = None
+    if repeat == "once":
+        try:
+            when = date.fromisoformat(str(data.get("date") or ""))
+        except ValueError:
+            return None, "Choose a valid date."
+        today = date.today()
+        keeps_old_date = existing is not None and existing.get("date") == when.isoformat()
+        if when < today and not keeps_old_date:
+            return None, "Choose today or a later date."
+        if when > today + timedelta(days=3 * 365):
+            return None, "Choose a date within the next 3 years."
+    elif repeat != "daily":
         chosen = set(repeat) if isinstance(repeat, list) else set()
         repeat = [d for d in DAYS if d in chosen]  # keep valid day names, in week order
         if not repeat:
             return None, "Pick at least one valid day."
+
+    # The user types the category themselves: trim extra spaces, lowercase it so "Fitness" and
+    # "fitness" are the same category, cap it at 30 characters, and fall back to "general" if empty.
+    category = " ".join(str(data.get("category") or "").split()).lower()[:30] or "general"
     fields = {
         "title": title,
-        "category": data.get("category", "general"),
-        "time": data.get("time") or "08:00",
+        "category": category,
+        "time": time,
+        "duration": duration,
         "repeat": repeat,
     }
+    if when:
+        fields["date"] = when.isoformat()
     return fields, None
 
 
+def describe_day(d):
+    return d.strftime("%a %d %b %Y")
+
+
+def clash_with(fields, other, today):
+    """Names the day(s) on which two routines overlap, or returns None."""
+    mine_once, other_once = fields["repeat"] == "once", other.get("repeat") == "once"
+    if mine_once and other_once:
+        same = fields["date"] == other.get("date")
+        return describe_day(date.fromisoformat(fields["date"])) if same else None
+    if mine_once or other_once:
+        one, repeating = (fields, other) if mine_once else (other, fields)
+        d = date.fromisoformat(one["date"])
+        if d < today:  # a date that has already passed blocks nothing
+            return None
+        return describe_day(d) if DAYS[d.weekday()] in days_of(repeating["repeat"]) else None
+    shared = [d for d in DAYS if d in days_of(fields["repeat"]) and d in days_of(other.get("repeat", "daily"))]
+    return ", ".join(d.title() for d in shared) if shared else None
+
+
+def clash_fields(routine):
+    """The parts of a saved routine that clash checking needs."""
+    return {"time": routine["time"], "duration": routine.get("duration", DEFAULT_DURATION),
+            "repeat": routine.get("repeat", "daily"), "date": routine.get("date")}
+
+
 def find_clash(fields, exclude_id=None):
-    """Return an error message if another routine is at the same time on a shared day."""
-    new_days = days_of(fields["repeat"])
-    query = {"user_id": session["user_id"], "active": True, "time": fields["time"]}
+    """Return an error message if another routine overlaps in time on the same day or date.
+    Two routines overlap when their time ranges (start to start + duration) cross.
+    Paused routines never block anything."""
+    today = date.today()
+    start = to_minutes(fields["time"])
+    end = min(start + fields["duration"], 1440)
+    query = {"user_id": session["user_id"], "active": True, "paused": {"$ne": True}}
     if exclude_id is not None:
         query["_id"] = {"$ne": exclude_id}  # when editing, ignore the routine itself
     for other in routines.find(query):
-        shared = [d for d in DAYS if d in new_days and d in days_of(other.get("repeat", "daily"))]
-        if shared:
-            names = ", ".join(d.title() for d in shared)
-            return (f'"{other["title"]}" is already scheduled at {fields["time"]} on {names}. '
-                    "Delete it first or choose a different time or day.")
+        o_start = to_minutes(other["time"])
+        o_end = min(o_start + other.get("duration", DEFAULT_DURATION), 1440)
+        if start >= o_end or o_start >= end:
+            continue
+        where = clash_with(fields, other, today)
+        if where:
+            return (f'"{other["title"]}" ({fmt_minutes(o_start)}-{fmt_minutes(o_end)}) overlaps with this routine '
+                    f'({fmt_minutes(start)}-{fmt_minutes(end)}) on {where}. '
+                    "Change the time, duration or day, or delete the other one.")
     return None
 
 
@@ -185,7 +314,8 @@ def add_routine():
     clash = find_clash(fields)
     if clash:
         return jsonify({"error": clash}), 409
-    routine = {"user_id": session["user_id"], **fields, "active": True, "created_at": datetime.now()}
+    routine = {"user_id": session["user_id"], **fields, "active": True, "paused": False,
+               "paused_ranges": [], "created_at": datetime.now()}
     routine["_id"] = routines.insert_one(routine).inserted_id
     return jsonify(serialize(routine)), 201
 
@@ -196,13 +326,20 @@ def update_routine(routine_id):
     routine = get_owned(routine_id)
     if not routine:
         return jsonify({"error": "Not found"}), 404
-    fields, error = read_routine_input(request.get_json() or {})
+    fields, error = read_routine_input(request.get_json() or {}, existing=routine)
     if error:
         return jsonify({"error": error}), 400
-    clash = find_clash(fields, exclude_id=routine["_id"])
-    if clash:
-        return jsonify({"error": clash}), 409
-    routines.update_one({"_id": routine["_id"]}, {"$set": fields})
+    if not routine.get("paused"):
+        clash = find_clash(fields, exclude_id=routine["_id"])
+        if clash:
+            return jsonify({"error": clash}), 409
+    change = {"$set": fields}
+    gone = [k for k in ("date", "weekly_target") if k not in fields]  # no longer one-time / no longer a goal
+    if gone:
+        change["$unset"] = {k: "" for k in gone}
+        for k in gone:
+            routine.pop(k, None)
+    routines.update_one({"_id": routine["_id"]}, change)
     routine.update(fields)
     return jsonify(serialize(routine))
 
@@ -217,41 +354,128 @@ def list_routines():
 @app.route("/api/routines/today", methods=["GET"])
 @login_required
 def today_routines():
+    """Routines for today, for a recent past day (so it can be filled in), or for an upcoming day
+    (a read-only preview) when ?date=YYYY-MM-DD is given."""
     uid = session["user_id"]
-    today = date.today()
-    done_ids = {l["routine_id"] for l in logs.find(
-        {"user_id": uid, "date": today.isoformat(), "status": "done"})}
+    d = parse_day(request.args.get("date"), ahead=MAX_AHEAD_DAYS)
+    if d is None:
+        return jsonify({"error": "Choose a date from the last 90 days up to 30 days ahead."}), 400
+    log_by_routine = {l["routine_id"]: l for l in logs.find({"user_id": uid, "date": d.isoformat()})}
     items = []
     for doc in routines.find({"user_id": uid, "active": True}).sort("time", 1):
-        if is_due(doc, today):
-            doc = serialize(doc)
-            doc["done"] = doc["_id"] in done_ids
-            items.append(doc)
+        if doc["created_at"].date() > d or paused_on(doc, d) or not is_due(doc, d):
+            continue
+        rid = str(doc["_id"])
+        log = log_by_routine.get(rid)
+        status = log.get("status") if log else None
+        doc = serialize(doc)
+        doc["done"] = status == "done"
+        doc["skipped"] = status == "skipped"
+        doc["note"] = (log or {}).get("note", "")
+        items.append(doc)
     return jsonify(items)
+
+
+def checked_log_request(routine_id):
+    """Shared checks for complete / skip / undo / note. Returns (routine, day, data, error_response)."""
+    routine = get_owned(routine_id)
+    if not routine:
+        return None, None, None, (jsonify({"error": "Not found"}), 404)
+    data = request.get_json(silent=True) or {}
+    d = parse_day(data.get("date"))
+    if d is None:
+        return None, None, None, (jsonify({"error": "Choose today or a recent past date."}), 400)
+    if routine["created_at"].date() > d:
+        return None, None, None, (jsonify({"error": "That routine did not exist yet on that day."}), 400)
+    return routine, d, data, None
+
+
+def set_status(routine, d, status, data):
+    fields = {"status": status, "completed_at": datetime.now()}
+    if "note" in data:
+        fields["note"] = clean_note(data.get("note"))
+    logs.update_one(
+        {"user_id": session["user_id"], "routine_id": str(routine["_id"]), "date": d.isoformat()},
+        {"$set": fields},
+        upsert=True,
+    )
 
 
 @app.route("/api/routines/<routine_id>/complete", methods=["POST"])
 @login_required
 def complete_routine(routine_id):
-    if not get_owned(routine_id):
-        return jsonify({"error": "Not found"}), 404
-    today = date.today().isoformat()
-    logs.update_one(
-        {"user_id": session["user_id"], "routine_id": routine_id, "date": today},
-        {"$set": {"status": "done", "completed_at": datetime.now()}},
-        upsert=True,
-    )
+    routine, d, data, err = checked_log_request(routine_id)
+    if err:
+        return err
+    set_status(routine, d, "done", data)
     return jsonify({"status": "done"})
+
+
+@app.route("/api/routines/<routine_id>/skip", methods=["POST"])
+@login_required
+def skip_routine(routine_id):
+    """Skipping a day (sick, travelling) does not count as missed and does not break the streak."""
+    routine, d, data, err = checked_log_request(routine_id)
+    if err:
+        return err
+    set_status(routine, d, "skipped", data)
+    return jsonify({"status": "skipped"})
 
 
 @app.route("/api/routines/<routine_id>/undo", methods=["POST"])
 @login_required
 def undo_routine(routine_id):
-    if not get_owned(routine_id):
-        return jsonify({"error": "Not found"}), 404
-    logs.delete_one({"user_id": session["user_id"], "routine_id": routine_id,
-                     "date": date.today().isoformat()})
+    routine, d, data, err = checked_log_request(routine_id)
+    if err:
+        return err
+    logs.delete_one({"user_id": session["user_id"], "routine_id": str(routine["_id"]), "date": d.isoformat()})
     return jsonify({"status": "pending"})
+
+
+@app.route("/api/routines/<routine_id>/note", methods=["POST"])
+@login_required
+def note_routine(routine_id):
+    routine, d, data, err = checked_log_request(routine_id)
+    if err:
+        return err
+    res = logs.update_one(
+        {"user_id": session["user_id"], "routine_id": str(routine["_id"]), "date": d.isoformat()},
+        {"$set": {"note": clean_note(data.get("note"))}})
+    if not res.matched_count:
+        return jsonify({"error": "Mark it done or skipped first."}), 404
+    return jsonify({"ok": True})
+
+
+@app.route("/api/routines/<routine_id>/pause", methods=["POST"])
+@login_required
+def pause_routine(routine_id):
+    """Pause from today on. Past days keep their history; paused days are not counted as missed."""
+    routine = get_owned(routine_id)
+    if not routine:
+        return jsonify({"error": "Not found"}), 404
+    if not routine.get("paused"):
+        ranges = routine.get("paused_ranges", []) + [{"from": date.today().isoformat(), "to": None}]
+        routines.update_one({"_id": routine["_id"]}, {"$set": {"paused": True, "paused_ranges": ranges}})
+    return jsonify({"paused": True})
+
+
+@app.route("/api/routines/<routine_id>/resume", methods=["POST"])
+@login_required
+def resume_routine(routine_id):
+    routine = get_owned(routine_id)
+    if not routine:
+        return jsonify({"error": "Not found"}), 404
+    if routine.get("paused"):
+        clash = find_clash(clash_fields(routine), exclude_id=routine["_id"])
+        if clash:  # something else took its time slot while it was paused
+            return jsonify({"error": clash}), 409
+        today_iso = date.today().isoformat()
+        ranges = routine.get("paused_ranges", [])
+        for p in ranges:
+            if p.get("to") is None:
+                p["to"] = today_iso
+        routines.update_one({"_id": routine["_id"]}, {"$set": {"paused": False, "paused_ranges": ranges}})
+    return jsonify({"paused": False})
 
 
 @app.route("/api/routines/<routine_id>", methods=["DELETE"])
@@ -265,23 +489,57 @@ def delete_routine(routine_id):
     return jsonify({"deleted": routine_id})
 
 
+# ---------- export ----------
+def safe_cell(value):
+    """Stop spreadsheet programs from treating text as a formula."""
+    s = str(value or "")
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
+
+@app.route("/api/export.csv")
+@login_required
+def export_csv():
+    uid = session["user_id"]
+    mine = {str(r["_id"]): r for r in routines.find({"user_id": uid})}
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["date", "routine", "category", "status", "note", "logged_at"])
+    for l in logs.find({"user_id": uid}).sort("date", 1):
+        r = mine.get(l["routine_id"])
+        if not r:
+            continue
+        logged = l["completed_at"].isoformat(timespec="seconds") if l.get("completed_at") else ""
+        writer.writerow([l["date"], safe_cell(r["title"]), safe_cell(r.get("category", "general")),
+                         l.get("status", ""), safe_cell(l.get("note", "")), logged])
+    return Response("\ufeff" + buf.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=dayloop-history.csv"})
+
+
 # ---------- progress ----------
 # ---------- progress helpers (shared by /api/stats and /api/summary) ----------
 def load_history(uid):
-    """The user's active routines, and a map of date -> set of routine ids completed that day."""
+    """The user's active routines, and two maps of date -> set of routine ids: completed and skipped."""
     mine = list(routines.find({"user_id": uid, "active": True}))
-    done_by_day = {}
-    for l in logs.find({"user_id": uid, "status": "done"}):
-        done_by_day.setdefault(l["date"], set()).add(l["routine_id"])
-    return mine, done_by_day
+    done_by_day, skipped_by_day = {}, {}
+    for l in logs.find({"user_id": uid}):
+        status = l.get("status")
+        if status == "done":
+            done_by_day.setdefault(l["date"], set()).add(l["routine_id"])
+        elif status == "skipped":
+            skipped_by_day.setdefault(l["date"], set()).add(l["routine_id"])
+    return mine, done_by_day, skipped_by_day
 
 
-def day_counts(mine, done_by_day, d, today, now_hhmm):
+def day_counts(mine, done_by_day, skipped_by_day, d, today, now_hhmm):
     """Routines scheduled on day d, how many were done, and how many are still to come today.
-    A routine counts from the day it was created. Today only counts a routine once its time
-    has arrived (or it is done), so the morning is not treated as 'missed'."""
-    due = [r for r in mine if r["created_at"].date() <= d and is_due(r, d)]
+    A routine counts from the day it was created. Paused days and skipped routines
+    are left out. Today only counts a routine once its time has
+    arrived (or it is done), so the morning is not treated as 'missed'."""
     done_ids = done_by_day.get(d.isoformat(), set())
+    skipped_ids = skipped_by_day.get(d.isoformat(), set())
+    due = [r for r in mine
+           if r["created_at"].date() <= d and is_due(r, d)
+           and not paused_on(r, d) and str(r["_id"]) not in skipped_ids]
     upcoming = 0
     if d == today:
         kept = [r for r in due if str(r["_id"]) in done_ids or r["time"] <= now_hhmm]
@@ -297,19 +555,97 @@ def rate_of(chunk):
     return round(total_done / total_due * 100) if total_due else None
 
 
+def category_rates(all_mine, done_by_day, skipped_by_day, today, now_hhmm):
+    """Completion rate per category over the last 28 days."""
+    cats = {}
+    for i in range(27, -1, -1):
+        d = today - timedelta(days=i)
+        due, _, _, done_ids = day_counts(all_mine, done_by_day, skipped_by_day, d, today, now_hhmm)
+        for r in due:
+            c = cats.setdefault(r.get("category", "general"),
+                                {"category": r.get("category", "general"), "due": 0, "done": 0})
+            c["due"] += 1
+            if str(r["_id"]) in done_ids:
+                c["done"] += 1
+    out = [dict(c, rate=round(c["done"] / c["due"] * 100)) for c in cats.values() if c["due"]]
+    return sorted(out, key=lambda c: (c["rate"], c["category"]))
+
+
+def count_perfect_weeks(all_mine, done_by_day, skipped_by_day, today, now_hhmm):
+    """Finished weeks (Mon-Sun) where every scheduled routine was done, with at least 3 scheduled."""
+    if not all_mine:
+        return 0
+    first = min(r["created_at"].date() for r in all_mine)
+    last_monday = today - timedelta(days=today.weekday())
+    monday = max(first - timedelta(days=first.weekday()), last_monday - timedelta(weeks=156))
+    perfect = 0
+    while monday < last_monday:
+        due = done = 0
+        for i in range(7):
+            dd, dn, _, _ = day_counts(all_mine, done_by_day, skipped_by_day,
+                                      monday + timedelta(days=i), today, now_hhmm)
+            due += len(dd)
+            done += dn
+        if due >= 3 and done == due:
+            perfect += 1
+        monday += timedelta(weeks=1)
+    return perfect
+
+
+BADGES = [
+    ("first", "First step", "Complete a routine", "total", 1),
+    ("done10", "Getting going", "Complete 10 routines", "total", 10),
+    ("done50", "Fifty strong", "Complete 50 routines", "total", 50),
+    ("done100", "Century", "Complete 100 routines", "total", 100),
+    ("done500", "Habit machine", "Complete 500 routines", "total", 500),
+    ("streak3", "Warming up", "Reach a 3-day streak", "streak", 3),
+    ("streak7", "One full week", "Reach a 7-day streak", "streak", 7),
+    ("streak30", "Unstoppable", "Reach a 30-day streak", "streak", 30),
+    ("streak100", "Legend", "Reach a 100-day streak", "streak", 100),
+    ("perfectweek", "Perfect week", "Finish a week with every routine done (3 or more)", "perfect", 1),
+]
+
+
+def build_achievements(uid, today, total_done, longest, perfect_weeks):
+    """Badge progress. Once earned, a badge is remembered on the user so it never disappears."""
+    values = {"total": total_done, "streak": longest, "perfect": perfect_weeks}
+    items = []
+    for bid, name, desc, kind, goal in BADGES:
+        value = values[kind]
+        items.append({"id": bid, "name": name, "desc": desc, "goal": goal,
+                      "value": min(value, goal), "earned": value >= goal})
+    try:
+        oid = ObjectId(uid)
+    except InvalidId:
+        return items
+    saved = (users.find_one({"_id": oid}, {"achievements": 1}) or {}).get("achievements", {})
+    fresh = {a["id"]: today.isoformat() for a in items if a["earned"] and a["id"] not in saved}
+    if fresh:
+        users.update_one({"_id": oid}, {"$set": {"achievements." + k: v for k, v in fresh.items()}})
+        saved = {**saved, **fresh}
+    for a in items:
+        if a["id"] in saved:
+            a["earned"] = True
+            a["value"] = a["goal"]
+            a["earned_on"] = saved[a["id"]]
+    return items
+
+
 @app.route("/api/stats")
 @login_required
 def stats():
     uid = session["user_id"]
     today = date.today()
     now_hhmm = datetime.now().strftime("%H:%M")
-    mine, done_by_day = load_history(uid)
+    category = request.args.get("category", "").strip().lower() or None
+    all_mine, done_by_day, skipped_by_day = load_history(uid)
+    mine = by_category(all_mine, category)
 
     # last 28 days, oldest first
     days, due_ids = [], []
     for i in range(27, -1, -1):
         d = today - timedelta(days=i)
-        due, done, upcoming, _ = day_counts(mine, done_by_day, d, today, now_hhmm)
+        due, done, upcoming, _ = day_counts(mine, done_by_day, skipped_by_day, d, today, now_hhmm)
         days.append({"date": d.isoformat(), "weekday": d.weekday(), "label": DAYS[d.weekday()].title(),
                      "due": len(due), "done": done, "upcoming": upcoming})
         due_ids.append([str(r["_id"]) for r in due])
@@ -335,20 +671,40 @@ def stats():
         weekday[day["weekday"]]["due"] += day["due"]
         weekday[day["weekday"]]["done"] += day["done"]
 
-    # current streak: consecutive days (ending today) with at least one routine completed
+    # current streak: consecutive days (ending today) with at least one routine completed.
+    # A day that was skipped neither adds to the streak nor breaks it.
     streak, d = 0, today
     if not done_by_day.get(d.isoformat()):
         d -= timedelta(days=1)  # today not started yet: do not break the streak
-    while done_by_day.get(d.isoformat()):
-        streak += 1
+    for _ in range(3660):
+        iso = d.isoformat()
+        if done_by_day.get(iso):
+            streak += 1
+        elif not skipped_by_day.get(iso):
+            break
         d -= timedelta(days=1)
 
-    # longest streak ever
+    # longest streak ever (skipped days keep a run alive but do not add to it)
     longest, run, prev = 0, 0, None
-    for d in sorted(date.fromisoformat(k) for k, v in done_by_day.items() if v):
-        run = run + 1 if prev is not None and (d - prev).days == 1 else 1
-        longest = max(longest, run)
+    for d in sorted(date.fromisoformat(k) for k in set(done_by_day) | set(skipped_by_day)):
+        if prev is not None and (d - prev).days != 1:
+            run = 0
+        if done_by_day.get(d.isoformat()):
+            run += 1
+            longest = max(longest, run)
         prev = d
+
+    total_done = sum(len(v) for v in done_by_day.values())
+    perfect_weeks = count_perfect_weeks(all_mine, done_by_day, skipped_by_day, today, now_hhmm)
+
+    # recent notes
+    titles = {str(r["_id"]): r["title"] for r in all_mine}
+    notes = []
+    for l in logs.find({"user_id": uid, "note": {"$nin": [None, ""]}}).sort(
+            [("date", -1), ("completed_at", -1)]).limit(10):
+        if l["routine_id"] in titles:
+            notes.append({"date": l["date"], "title": titles[l["routine_id"]],
+                          "status": l.get("status", "done"), "note": l["note"]})
 
     last7 = days[-7:]
     return jsonify({
@@ -361,6 +717,9 @@ def stats():
         "days": days,
         "weekday": weekday,
         "routines": routine_stats,
+        "categories": category_rates(all_mine, done_by_day, skipped_by_day, today, now_hhmm),
+        "achievements": build_achievements(uid, today, total_done, longest, perfect_weeks),
+        "notes": notes,
     })
 
 
@@ -380,7 +739,7 @@ def period_bounds(period, offset, today):
     return date(y, 1, 1), date(y, 12, 31)
 
 
-def summarize_range(mine, done_by_day, start, end, today, now_hhmm):
+def summarize_range(mine, done_by_day, skipped_by_day, start, end, today, now_hhmm):
     """Totals, per-day figures, per-routine and per-weekday results for start..end (days after today are future)."""
     per = {str(r["_id"]): {"title": r["title"], "category": r.get("category", "general"),
                            "time": r["time"], "due": 0, "done": 0} for r in mine}
@@ -391,7 +750,7 @@ def summarize_range(mine, done_by_day, start, end, today, now_hhmm):
         item = {"date": d.isoformat(), "weekday": d.weekday(), "label": DAYS[d.weekday()].title(),
                 "due": 0, "done": 0, "upcoming": 0, "future": d > today}
         if d <= today:
-            due, done, upcoming, done_ids = day_counts(mine, done_by_day, d, today, now_hhmm)
+            due, done, upcoming, done_ids = day_counts(mine, done_by_day, skipped_by_day, d, today, now_hhmm)
             item.update(due=len(due), done=done, upcoming=upcoming)
             for r in due:
                 rid = str(r["_id"])
@@ -440,15 +799,17 @@ def summary():
     except ValueError:
         offset = 0
     offset = max(min(offset, 0), {"week": -520, "month": -240, "year": -20}[period])  # never into the future
+    category = request.args.get("category", "").strip().lower() or None
 
     today = date.today()
     now_hhmm = datetime.now().strftime("%H:%M")
-    mine, done_by_day = load_history(session["user_id"])
+    all_mine, done_by_day, skipped_by_day = load_history(session["user_id"])
+    mine = by_category(all_mine, category)
 
     start, end = period_bounds(period, offset, today)
     prev_start, prev_end = period_bounds(period, offset - 1, today)
-    current = summarize_range(mine, done_by_day, start, end, today, now_hhmm)
-    previous = summarize_range(mine, done_by_day, prev_start, prev_end, today, now_hhmm)
+    current = summarize_range(mine, done_by_day, skipped_by_day, start, end, today, now_hhmm)
+    previous = summarize_range(mine, done_by_day, skipped_by_day, prev_start, prev_end, today, now_hhmm)
     earliest = min((r["created_at"].date() for r in mine), default=None)
 
     result = {"period": period, "offset": offset, "today": today.isoformat(),
