@@ -98,6 +98,8 @@
   .daynav .chipbtn { width:34px; height:34px; padding:0; font-size:18px; line-height:1; display:grid; place-items:center; }
   .daynav .chipbtn:disabled { opacity:.35; cursor:not-allowed; }
   .daynav .lab { font-weight:500; min-width:120px; text-align:center; }
+  .daynav input[type=date] { width:auto; padding:6px 10px; font-size:14px; border-radius:99px; background:var(--card);
+                             border:1px solid var(--line); }
   .pastnote { color:var(--muted); font-size:14px; margin:10px 0 0; }
 
   /* Summary */
@@ -279,6 +281,9 @@
   .subseg button:hover { color:var(--ink); }
   .subseg button[aria-selected="true"] { background:var(--lilac); color:var(--on-lilac); font-weight:500; }
   .subseg .count { margin-left:4px; font-size:12px; font-weight:600; opacity:.7; }
+  .subseg button.istoday::after { content:""; display:inline-block; width:5px; height:5px; border-radius:50%;
+                                  background:var(--lilac); margin-left:5px; vertical-align:middle; }
+  .subseg button.istoday[aria-selected="true"]::after { background:var(--on-lilac); }
   .pnav { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
   .pnav .chipbtn { width:38px; height:38px; padding:0; font-size:20px; line-height:1; display:grid; place-items:center; }
   .pnav .chipbtn:disabled { opacity:.35; cursor:not-allowed; border-color:var(--line); color:var(--ink); background:var(--card); }
@@ -360,6 +365,7 @@
       <button class="chipbtn" id="day-next" type="button" aria-label="Next day">&#8250;</button>
       <button class="textbtn" id="day-today" type="button" hidden>Back to today</button>
       <button class="textbtn" id="day-tmrw" type="button">Tomorrow</button>
+      <input type="date" id="day-pick" aria-label="Pick a date to view">
     </div>
     <p class="summary" id="summary"></p>
     <div class="meter"><span id="meter"></span></div>
@@ -420,7 +426,10 @@
       <button type="button" role="tab" aria-selected="true" data-list="week">Your week <span class="count" id="count-week"></span></button>
     </div>
     <div class="stack week" id="once-list" hidden></div>
-    <div class="stack week" id="week"></div>
+    <div id="week-wrap">
+      <div class="subseg" id="day-seg" role="tablist" aria-label="Day of the week"></div>
+      <div class="stack week" id="week"></div>
+    </div>
 
     <div class="listhead"><h2>Reminders</h2></div>
     <div class="sheet">
@@ -574,12 +583,17 @@ function whenText(iso) {
   const days = Math.round((new Date(iso + "T00:00:00") - new Date(localISO(new Date()) + "T00:00:00")) / 86400000);
   return days === 0 ? "Today" : days === 1 ? "Tomorrow" : "In " + days + " days";
 }
-function viewISO() { const d = new Date(); d.setDate(d.getDate() + viewOffset); return localISO(d); }
+function isoFor(offset) { const d = new Date(); d.setDate(d.getDate() + offset); return localISO(d); }
+function viewISO() { return isoFor(viewOffset); }
 // For today the page sends no date at all, so the server uses its own "today" (as before).
 const dayBody = extra => ({ ...extra, date: viewOffset !== 0 ? viewISO() : undefined });
 
 function updateDayNav() {
   const iso = viewISO();
+  const pick = document.getElementById("day-pick");
+  pick.min = isoFor(-MAX_BACK);
+  pick.max = isoFor(MAX_AHEAD);
+  pick.value = iso;
   document.getElementById("day-label").textContent =
     viewOffset === 0 ? "Today" : viewOffset === -1 ? "Yesterday" : viewOffset === 1 ? "Tomorrow" : niceDate(iso);
   document.getElementById("day-prev").disabled = viewOffset <= -MAX_BACK;
@@ -602,6 +616,12 @@ document.getElementById("day-prev").addEventListener("click", () => moveDay(-1))
 document.getElementById("day-next").addEventListener("click", () => moveDay(1));
 document.getElementById("day-today").addEventListener("click", () => { viewOffset = 0; loadToday(); });
 document.getElementById("day-tmrw").addEventListener("click", () => { viewOffset = 1; loadToday(); });
+document.getElementById("day-pick").addEventListener("change", e => {
+  if (!e.target.value) { updateDayNav(); return; }          // cleared: go back to the day being shown
+  const diff = Math.round((new Date(e.target.value + "T00:00:00") - new Date(isoFor(0) + "T00:00:00")) / 86400000);
+  viewOffset = Math.min(MAX_AHEAD, Math.max(-MAX_BACK, diff));
+  loadToday();
+});
 
 /* ---------- category filter ---------- */
 function renderFilters() {
@@ -745,7 +765,7 @@ if (!["once", "week"].includes(listTab)) listTab = "week";
 function syncListTabs() {
   document.querySelectorAll("#list-seg button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.list === listTab)));
   document.getElementById("once-list").hidden = listTab !== "once";
-  document.getElementById("week").hidden = listTab !== "week";
+  document.getElementById("week-wrap").hidden = listTab !== "week";
 }
 document.querySelectorAll("#list-seg button").forEach(b => b.addEventListener("click", () => {
   listTab = b.dataset.list;
@@ -817,31 +837,51 @@ async function loadWeek() {
     onceBox.append(row);
   });
 
+  weekRoutines = recurring;
+  renderWeek();
+}
+
+// "Your week": pick a day and see which routines run on it.
+let weekRoutines = [];
+let weekDay = DAYS[(new Date().getDay() + 6) % 7];     // starts on today's weekday
+function renderWeek() {
+  const todayKey = DAYS[(new Date().getDay() + 6) % 7];
+  const runsOn = (r, d) => r.repeat === "daily" || r.repeat.includes(d);
+
+  const seg = document.getElementById("day-seg");
+  seg.innerHTML = "";
+  DAYS.forEach(d => {
+    const b = el("button", d === todayKey ? "istoday" : "", cap(d));
+    b.type = "button";
+    b.title = FULL[d] + (d === todayKey ? " (today)" : "");
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(d === weekDay));
+    b.append(el("span", "count", String(weekRoutines.filter(r => runsOn(r, d)).length)));
+    b.addEventListener("click", () => { weekDay = d; renderWeek(); });
+    seg.append(b);
+  });
+
   const box = document.getElementById("week");
   box.innerHTML = "";
-  if (!recurring.length) {
+  if (!weekRoutines.length) {
     box.append(el("div", "empty", "No repeating routines yet. Fill in the form above to add your first one."));
     return;
   }
-  recurring.forEach(r => {
+  const list = weekRoutines.filter(r => runsOn(r, weekDay)).sort((a, b) => a.time.localeCompare(b.time));
+  if (!list.length) {
+    box.append(el("div", "empty", "Nothing is scheduled on " + FULL[weekDay] + "."));
+    return;
+  }
+  list.forEach(r => {
     const row = el("div", "pebble " + catClass(r.category) + (r.paused ? " paused" : ""));
     const info = el("div");
     info.append(el("div", "ttl", r.title));
     const meta = el("div", "meta");
-    meta.append(el("span", "tm", timeSpan(r)), el("span", "tone", cap(r.category)));
+    meta.append(el("span", "tm", timeSpan(r)), el("span", "tone", cap(r.category)),
+                el("span", "tagwhen", r.repeat === "daily" ? "Every day" : r.repeat.map(cap).join(", ")));
     pausedTag(meta, r);
     info.append(meta);
-
-    const days = el("div", "days");
-    DAYS.forEach(d => {
-      const on = r.repeat === "daily" || r.repeat.includes(d);
-      const dd = el("span", "dd" + (on ? " on" : "") + (d === todayKey ? " today" : ""), LETTER[d]);
-      dd.title = FULL[d] + (on ? ": repeats" : ": does not repeat");
-      dd.setAttribute("role", "img");
-      dd.setAttribute("aria-label", FULL[d] + (on ? ", repeats" : ", does not repeat"));
-      days.append(dd);
-    });
-    row.append(info, actionButtons(r), days);
+    row.append(info, actionButtons(r));
     box.append(row);
   });
 }
