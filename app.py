@@ -2,6 +2,7 @@ import csv
 import io
 import os
 import re
+import uuid
 from datetime import date, datetime, timedelta
 from functools import wraps
 
@@ -10,7 +11,9 @@ from bson.errors import InvalidId
 from flask import (Flask, Response, jsonify, redirect, render_template, request,
                    send_from_directory, session)
 from pymongo import MongoClient
+from pymongo.errors import DuplicateKeyError
 from werkzeug.security import check_password_hash, generate_password_hash
+from zoneinfo import ZoneInfo
 
 app = Flask(__name__)
 # Change this to any long random text before sharing/deploying the project
@@ -30,6 +33,9 @@ TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 DEFAULT_DURATION = 30      # minutes, used when a routine has no duration yet
 MAX_BACKFILL_DAYS = 90     # how far back a past day can be filled in
 MAX_AHEAD_DAYS = 30        # how far ahead the Today page can preview upcoming days
+MAX_STEPS = 20             # most checklist steps one routine can have
+# Used for accounts that have not chosen a time zone yet (the browser sets one on the first visit).
+DEFAULT_TZ = os.environ.get("DEFAULT_TZ", "UTC")
 
 
 # ---------- helpers ----------
@@ -75,10 +81,47 @@ def fmt_minutes(m):
     return f"{m // 60:02d}:{m % 60:02d}"
 
 
+def get_tz(name):
+    """A ZoneInfo for an IANA name like "Asia/Kolkata", or None if it is unknown.
+    On Windows this needs the tzdata package (pip install tzdata)."""
+    try:
+        return ZoneInfo(str(name))
+    except Exception:
+        return None
+
+
+def current_tz_name():
+    """The logged-in user's time zone name (cached in the session)."""
+    name = session.get("tz")
+    if not name:
+        try:
+            user = users.find_one({"_id": ObjectId(session["user_id"])}, {"timezone": 1})
+        except InvalidId:
+            user = None
+        name = (user or {}).get("timezone") or DEFAULT_TZ
+        session["tz"] = name
+    return name
+
+
+def now_local():
+    """The current date and time for the logged-in user, in their time zone."""
+    tz = get_tz(current_tz_name())
+    return datetime.now(tz) if tz else datetime.now()
+
+
+def today_local():
+    return now_local().date()
+
+
+def now_local_naive():
+    """Local wall-clock time without a zone, the way dates are stored in the database."""
+    return now_local().replace(tzinfo=None)
+
+
 def parse_day(value, ahead=0):
     """A YYYY-MM-DD string sent by the page. Empty means today. None if invalid, too old, or more than
     `ahead` days in the future (ticking, skipping and notes allow no future days; previews allow some)."""
-    today = date.today()
+    today = today_local()
     if not value:
         return today
     try:
@@ -168,6 +211,7 @@ def signup():
     })
     session["user_id"] = str(result.inserted_id)
     session["name"] = name
+    session["tz"] = DEFAULT_TZ
     return jsonify({"ok": True}), 201
 
 
@@ -180,6 +224,7 @@ def login():
         return jsonify({"error": "Wrong email or password."}), 401
     session["user_id"] = str(user["_id"])
     session["name"] = user["name"]
+    session["tz"] = user.get("timezone") or DEFAULT_TZ
     return jsonify({"ok": True})
 
 
@@ -193,13 +238,117 @@ def logout():
 @login_required
 def me():
     try:
-        exists = users.find_one({"_id": ObjectId(session["user_id"])}, {"_id": 1})
+        user = users.find_one({"_id": ObjectId(session["user_id"])}, {"name": 1, "timezone": 1})
     except InvalidId:
-        exists = None
-    if not exists:  # the account was removed while the user was logged in
+        user = None
+    if not user:  # the account was removed while the user was logged in
         session.clear()
         return jsonify({"error": "login required"}), 401
-    return jsonify({"name": session["name"]})
+    tz = user.get("timezone") or DEFAULT_TZ
+    session["tz"] = tz
+    session["name"] = user["name"]
+    return jsonify({"name": user["name"], "timezone": tz, "timezone_set": bool(user.get("timezone")),
+                    "today": today_local().isoformat()})
+
+
+# ---------- account settings ----------
+def account_user():
+    """The logged-in user's document, or None (and the session is cleared) if it no longer exists."""
+    try:
+        user = users.find_one({"_id": ObjectId(session["user_id"])})
+    except InvalidId:
+        user = None
+    if not user:
+        session.clear()
+    return user
+
+
+@app.route("/api/account", methods=["GET"])
+@login_required
+def get_account():
+    user = account_user()
+    if not user:
+        return jsonify({"error": "login required"}), 401
+    return jsonify({"name": user["name"], "email": user["email"],
+                    "timezone": user.get("timezone") or DEFAULT_TZ, "timezone_set": bool(user.get("timezone"))})
+
+
+@app.route("/api/account", methods=["PUT"])
+@login_required
+def update_account():
+    """Change name, email and/or time zone. Only the fields that are sent are changed."""
+    user = account_user()
+    if not user:
+        return jsonify({"error": "login required"}), 401
+    data = request.get_json(silent=True) or {}
+    change = {}
+    if "name" in data:
+        name = " ".join(str(data["name"]).split())[:60]
+        if not name:
+            return jsonify({"error": "Enter your name."}), 400
+        change["name"] = name
+    if "email" in data:
+        email = str(data["email"]).strip().lower()
+        if "@" not in email or len(email) > 120:
+            return jsonify({"error": "Enter a valid email address."}), 400
+        if email != user["email"] and users.find_one({"email": email}):
+            return jsonify({"error": "An account with this email already exists."}), 409
+        change["email"] = email
+    if "timezone" in data:
+        tz = str(data["timezone"]).strip()
+        if not tz or len(tz) > 64 or get_tz(tz) is None:
+            if get_tz("UTC") is None:
+                return jsonify({"error": "This server has no time zone data. Run: pip install tzdata"}), 400
+            return jsonify({"error": "Unknown time zone."}), 400
+        change["timezone"] = tz
+    if change:
+        try:
+            users.update_one({"_id": user["_id"]}, {"$set": change})
+        except DuplicateKeyError:
+            return jsonify({"error": "An account with this email already exists."}), 409
+    if "name" in change:
+        session["name"] = change["name"]
+    if "timezone" in change:
+        session["tz"] = change["timezone"]
+    user.update(change)
+    return jsonify({"name": user["name"], "email": user["email"],
+                    "timezone": user.get("timezone") or DEFAULT_TZ, "timezone_set": bool(user.get("timezone")),
+                    "today": today_local().isoformat()})
+
+
+# Wrong passwords answer 400, not 401: the page treats 401 as "you were signed out".
+@app.route("/api/account/password", methods=["POST"])
+@login_required
+def change_password():
+    user = account_user()
+    if not user:
+        return jsonify({"error": "login required"}), 401
+    data = request.get_json(silent=True) or {}
+    if not check_password_hash(user["password_hash"], str(data.get("current") or "")):
+        return jsonify({"error": "Your current password is wrong."}), 400
+    new = str(data.get("new") or "")
+    if len(new) < 6:
+        return jsonify({"error": "The new password needs 6 or more characters."}), 400
+    users.update_one({"_id": user["_id"]}, {"$set": {"password_hash": generate_password_hash(new)}})
+    return jsonify({"ok": True})
+
+
+@app.route("/api/account", methods=["DELETE"])
+@login_required
+def delete_account():
+    """Permanently removes the account with all of its routines and history."""
+    user = account_user()
+    if not user:
+        return jsonify({"error": "login required"}), 401
+    data = request.get_json(silent=True) or {}
+    if not check_password_hash(user["password_hash"], str(data.get("password") or "")):
+        return jsonify({"error": "That password is wrong."}), 400
+    uid = str(user["_id"])
+    logs.delete_many({"user_id": uid})
+    routines.delete_many({"user_id": uid})
+    users.delete_one({"_id": user["_id"]})
+    session.clear()
+    return jsonify({"ok": True})
 
 
 # ---------- routines API (always scoped to the logged-in user) ----------
@@ -229,7 +378,7 @@ def read_routine_input(data, existing=None):
             when = date.fromisoformat(str(data.get("date") or ""))
         except ValueError:
             return None, "Choose a valid date."
-        today = date.today()
+        today = today_local()
         keeps_old_date = existing is not None and existing.get("date") == when.isoformat()
         if when < today and not keeps_old_date:
             return None, "Choose today or a later date."
@@ -240,6 +389,25 @@ def read_routine_input(data, existing=None):
         repeat = [d for d in DAYS if d in chosen]  # keep valid day names, in week order
         if not repeat:
             return None, "Pick at least one valid day."
+
+    steps = []
+    raw_steps = data.get("steps")
+    if isinstance(raw_steps, list):
+        if len(raw_steps) > MAX_STEPS:
+            return None, f"A checklist can have up to {MAX_STEPS} steps."
+        known = {st["id"] for st in (existing or {}).get("steps", [])}   # keep ids so past progress still matches
+        seen = set()
+        for item in raw_steps:
+            if not isinstance(item, dict):
+                continue
+            text = " ".join(str(item.get("text") or "").split())[:80]
+            if not text:
+                continue
+            sid = str(item.get("id") or "")
+            if sid not in known or sid in seen:
+                sid = uuid.uuid4().hex[:8]
+            seen.add(sid)
+            steps.append({"id": sid, "text": text})
 
     # The user types the category themselves: trim extra spaces, lowercase it so "Fitness" and
     # "fitness" are the same category, cap it at 30 characters, and fall back to "general" if empty.
@@ -253,6 +421,8 @@ def read_routine_input(data, existing=None):
     }
     if when:
         fields["date"] = when.isoformat()
+    if steps:
+        fields["steps"] = steps
     return fields, None
 
 
@@ -286,7 +456,7 @@ def find_clash(fields, exclude_id=None):
     """Return an error message if another routine overlaps in time on the same day or date.
     Two routines overlap when their time ranges (start to start + duration) cross.
     Paused routines never block anything."""
-    today = date.today()
+    today = today_local()
     start = to_minutes(fields["time"])
     end = min(start + fields["duration"], 1440)
     query = {"user_id": session["user_id"], "active": True, "paused": {"$ne": True}}
@@ -315,7 +485,7 @@ def add_routine():
     if clash:
         return jsonify({"error": clash}), 409
     routine = {"user_id": session["user_id"], **fields, "active": True, "paused": False,
-               "paused_ranges": [], "created_at": datetime.now()}
+               "paused_ranges": [], "created_at": now_local_naive()}
     routine["_id"] = routines.insert_one(routine).inserted_id
     return jsonify(serialize(routine)), 201
 
@@ -334,7 +504,7 @@ def update_routine(routine_id):
         if clash:
             return jsonify({"error": clash}), 409
     change = {"$set": fields}
-    gone = [k for k in ("date", "weekly_target") if k not in fields]  # no longer one-time / no longer a goal
+    gone = [k for k in ("date", "weekly_target", "steps") if k not in fields]  # no longer one-time / no checklist
     if gone:
         change["$unset"] = {k: "" for k in gone}
         for k in gone:
@@ -368,7 +538,12 @@ def today_routines():
         rid = str(doc["_id"])
         log = log_by_routine.get(rid)
         status = log.get("status") if log else None
+        steps = doc.get("steps") or []
+        ticked = set((log or {}).get("steps_done", []))
         doc = serialize(doc)
+        if steps:   # a finished routine has every step ticked
+            doc["steps"] = [{"id": st["id"], "text": st["text"], "done": status == "done" or st["id"] in ticked}
+                            for st in steps]
         doc["done"] = status == "done"
         doc["skipped"] = status == "skipped"
         doc["note"] = (log or {}).get("note", "")
@@ -391,7 +566,9 @@ def checked_log_request(routine_id):
 
 
 def set_status(routine, d, status, data):
-    fields = {"status": status, "completed_at": datetime.now()}
+    fields = {"status": status, "completed_at": now_local_naive()}
+    if status == "done" and routine.get("steps"):
+        fields["steps_done"] = [st["id"] for st in routine["steps"]]   # ticking the routine ticks every step
     if "note" in data:
         fields["note"] = clean_note(data.get("note"))
     logs.update_one(
@@ -409,6 +586,38 @@ def complete_routine(routine_id):
         return err
     set_status(routine, d, "done", data)
     return jsonify({"status": "done"})
+
+
+@app.route("/api/routines/<routine_id>/step", methods=["POST"])
+@login_required
+def toggle_step(routine_id):
+    """Tick or untick one checklist step for a day. When every step is ticked the routine is done;
+    unticking a step on a finished routine makes it 'in progress' again."""
+    routine, d, data, err = checked_log_request(routine_id)
+    if err:
+        return err
+    step_ids = [st["id"] for st in routine.get("steps") or []]
+    sid = str(data.get("step_id") or "")
+    if sid not in step_ids:
+        return jsonify({"error": "Unknown step."}), 404
+    key = {"user_id": session["user_id"], "routine_id": str(routine["_id"]), "date": d.isoformat()}
+    log = logs.find_one(key) or {}
+    if log.get("status") == "done":
+        ticked = set(step_ids)
+    else:
+        ticked = {i for i in log.get("steps_done", []) if i in step_ids}
+    if data.get("checked"):
+        ticked.add(sid)
+    else:
+        ticked.discard(sid)
+    note = clean_note(data["note"]) if "note" in data else log.get("note", "")
+    if not ticked and not note:   # nothing left to remember for this day
+        logs.delete_one(key)
+        return jsonify({"status": "pending", "steps_done": []})
+    status = "done" if len(ticked) == len(step_ids) else "progress"
+    logs.update_one(key, {"$set": {"status": status, "steps_done": sorted(ticked), "note": note,
+                                   "completed_at": now_local_naive()}}, upsert=True)
+    return jsonify({"status": status, "steps_done": sorted(ticked)})
 
 
 @app.route("/api/routines/<routine_id>/skip", methods=["POST"])
@@ -454,7 +663,7 @@ def pause_routine(routine_id):
     if not routine:
         return jsonify({"error": "Not found"}), 404
     if not routine.get("paused"):
-        ranges = routine.get("paused_ranges", []) + [{"from": date.today().isoformat(), "to": None}]
+        ranges = routine.get("paused_ranges", []) + [{"from": today_local().isoformat(), "to": None}]
         routines.update_one({"_id": routine["_id"]}, {"$set": {"paused": True, "paused_ranges": ranges}})
     return jsonify({"paused": True})
 
@@ -469,7 +678,7 @@ def resume_routine(routine_id):
         clash = find_clash(clash_fields(routine), exclude_id=routine["_id"])
         if clash:  # something else took its time slot while it was paused
             return jsonify({"error": clash}), 409
-        today_iso = date.today().isoformat()
+        today_iso = today_local().isoformat()
         ranges = routine.get("paused_ranges", [])
         for p in ranges:
             if p.get("to") is None:
@@ -503,14 +712,17 @@ def export_csv():
     mine = {str(r["_id"]): r for r in routines.find({"user_id": uid})}
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["date", "routine", "category", "status", "note", "logged_at"])
+    writer.writerow(["date", "routine", "category", "status", "steps", "note", "logged_at"])
     for l in logs.find({"user_id": uid}).sort("date", 1):
         r = mine.get(l["routine_id"])
         if not r:
             continue
         logged = l["completed_at"].isoformat(timespec="seconds") if l.get("completed_at") else ""
+        step_ids = {st["id"] for st in r.get("steps") or []}
+        got = len(step_ids) if l.get("status") == "done" else len(step_ids & set(l.get("steps_done", [])))
         writer.writerow([l["date"], safe_cell(r["title"]), safe_cell(r.get("category", "general")),
-                         l.get("status", ""), safe_cell(l.get("note", "")), logged])
+                         l.get("status", ""), f"{got}/{len(step_ids)}" if step_ids else "",
+                         safe_cell(l.get("note", "")), logged])
     return Response("\ufeff" + buf.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": "attachment; filename=dayloop-history.csv"})
 
@@ -635,8 +847,8 @@ def build_achievements(uid, today, total_done, longest, perfect_weeks):
 @login_required
 def stats():
     uid = session["user_id"]
-    today = date.today()
-    now_hhmm = datetime.now().strftime("%H:%M")
+    today = today_local()
+    now_hhmm = now_local().strftime("%H:%M")
     category = request.args.get("category", "").strip().lower() or None
     all_mine, done_by_day, skipped_by_day = load_history(uid)
     mine = by_category(all_mine, category)
@@ -801,8 +1013,8 @@ def summary():
     offset = max(min(offset, 0), {"week": -520, "month": -240, "year": -20}[period])  # never into the future
     category = request.args.get("category", "").strip().lower() or None
 
-    today = date.today()
-    now_hhmm = datetime.now().strftime("%H:%M")
+    today = today_local()
+    now_hhmm = now_local().strftime("%H:%M")
     all_mine, done_by_day, skipped_by_day = load_history(session["user_id"])
     mine = by_category(all_mine, category)
 
