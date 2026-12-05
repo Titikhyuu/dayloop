@@ -315,6 +315,16 @@
   .cell { position:relative; }
   .cell .dn { position:absolute; top:3px; left:6px; font-size:10px; font-weight:500; opacity:.7; }
 
+  /* Yes / No box */
+  dialog { border:1px solid var(--line); border-radius:22px; background:var(--card); color:var(--ink); padding:26px;
+           max-width:440px; width:calc(100% - 40px); box-shadow:0 24px 60px -20px rgba(0,0,0,.45); }
+  dialog::backdrop { background:rgba(10,9,20,.55); }
+  dialog h3 { margin:0 0 10px; font-size:19px; font-weight:600; letter-spacing:-.01em; }
+  dialog p { margin:0 0 10px; color:var(--muted); }
+  dialog ul { margin:0 0 12px; padding-left:20px; }
+  dialog li { margin-bottom:4px; color:var(--ink); font-weight:500; }
+  .dlg-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:18px; }
+
   /* Account page */
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin:18px 0; }
   .msg { color:var(--danger); font-size:14px; }
@@ -603,6 +613,17 @@
     </div>
   </section>
 </div>
+
+<dialog id="confirm-dlg" aria-labelledby="dlg-title">
+  <h3 id="dlg-title"></h3>
+  <p id="dlg-text"></p>
+  <ul id="dlg-list"></ul>
+  <p id="dlg-note"></p>
+  <div class="dlg-actions">
+    <button type="button" class="btn-ghost" id="dlg-no">No</button>
+    <button type="button" class="btn" id="dlg-yes">Yes</button>
+  </div>
+</dialog>
 
 <script>
 const DAYS = ["mon","tue","wed","thu","fri","sat","sun"];
@@ -950,8 +971,15 @@ function actionButtons(r) {
   pause.title = r.paused ? "Start showing it again" : "Hide it from Today and Reports without deleting its history";
   pause.setAttribute("aria-label", (r.paused ? "Resume " : "Pause ") + r.title);
   pause.addEventListener("click", async () => {
-    const res = await api(`/api/routines/${r._id}/${r.paused ? "resume" : "pause"}`, post());
-    if (!res.ok) { alert((await res.json()).error || "Could not change that routine."); return; }
+    const url = `/api/routines/${r._id}/${r.paused ? "resume" : "pause"}`;
+    let res = await api(url, post());
+    let data = await res.json();
+    if (res.status === 409 && data.needs_confirm) {       // something else took its time while it was paused
+      if (!(await askYesNo(clashAsk(data, "resume")))) return;
+      res = await api(url, post({ pause_conflicts: true }));
+      data = await res.json();
+    }
+    if (!res.ok) { alert(data.error || "Could not change that routine."); return; }
     refresh();
   });
 
@@ -970,6 +998,11 @@ function actionButtons(r) {
   return acts;
 }
 
+function isoAddDays(iso, n) {
+  const d = new Date(iso + "T12:00:00");
+  d.setDate(d.getDate() + n);
+  return localISO(d);
+}
 function pausedTag(meta, r) {
   if (r.steps && r.steps.length) meta.append(el("span", "tagwhen", r.steps.length + (r.steps.length === 1 ? " step" : " steps")));
   if (r.paused) meta.append(el("span", "tagwhen", "Paused"));
@@ -1441,6 +1474,45 @@ function startEdit(r) {
   document.getElementById("title").focus();
 }
 
+// A Yes / No question. Resolves true for Yes and false for No (or Esc).
+function askYesNo({ title, text, items, note, yes, no }) {
+  return new Promise(resolve => {
+    const dlg = document.getElementById("confirm-dlg");
+    const yesBtn = document.getElementById("dlg-yes"), noBtn = document.getElementById("dlg-no");
+    document.getElementById("dlg-title").textContent = title;
+    document.getElementById("dlg-text").textContent = text;
+    const list = document.getElementById("dlg-list");
+    list.innerHTML = "";
+    (items || []).forEach(t => list.append(el("li", "", t)));
+    list.hidden = !(items && items.length);
+    const noteEl = document.getElementById("dlg-note");
+    noteEl.textContent = note || "";
+    noteEl.hidden = !note;
+    yesBtn.textContent = yes || "Yes";
+    noBtn.textContent = no || "No";
+    const done = value => { yesBtn.onclick = noBtn.onclick = dlg.oncancel = null; dlg.close(); resolve(value); };
+    yesBtn.onclick = () => done(true);
+    noBtn.onclick = () => done(false);
+    dlg.oncancel = e => { e.preventDefault(); done(false); };
+    dlg.showModal();
+    noBtn.focus();
+  });
+}
+
+// The question asked when a routine overlaps another one (verb: "save" or "resume").
+function clashAsk(data, verb) {
+  const many = data.clashes.length > 1;
+  return {
+    title: "That time is already taken",
+    text: "This overlaps with:",
+    items: data.clashes.map(c => c.title + " (" + c.time + ") on " + c.where),
+    note: "Pause " + (many ? "them" : "it") + " only on the days shown and " + verb + " this routine? " +
+          (many ? "They carry" : "It carries") + " on as normal at all other times, and " +
+          (many ? "they come" : "it comes") + " back if you delete, move or pause this routine.",
+    yes: "Yes, pause and " + verb, no: "No",
+  };
+}
+
 async function saveRoutine() {
   const msg = document.getElementById("form-msg");
   msg.textContent = "";
@@ -1460,10 +1532,17 @@ async function saveRoutine() {
     const days = [...document.querySelectorAll("#days input:checked")].map(c => c.value);
     body.repeat = days.length ? days : "daily";
   }
-  const res = await api(editingId ? `/api/routines/${editingId}` : "/api/routines", {
-    method: editingId ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
-  if (!res.ok) { msg.textContent = (await res.json()).error || "Could not save the routine."; return; }
+  const url = editingId ? `/api/routines/${editingId}` : "/api/routines";
+  const method = editingId ? "PUT" : "POST";
+  let res = await api(url, jsonReq(method, body));
+  let data = await res.json();
+  if (res.status === 409 && data.needs_confirm) {       // it overlaps something that already exists
+    const yes = await askYesNo(clashAsk(data, "save"));
+    if (!yes) { msg.textContent = "Not saved. Choose a different time or date."; return; }
+    res = await api(url, jsonReq(method, { ...body, pause_conflicts: true }));
+    data = await res.json();
+  }
+  if (!res.ok) { msg.textContent = data.error || "Could not save the routine."; return; }
   resetForm();
   refresh();
 }

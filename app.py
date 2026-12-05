@@ -63,11 +63,26 @@ def days_of(repeat):
     return {d for d in repeat if d in DAYS}
 
 
-def paused_on(routine, d):
-    """Was this routine paused on date d? Pauses are stored as ranges [from, to) so history stays correct."""
+def paused_on(routine, d, ignore_by=None):
+    """Was this routine paused on date d? Pauses are stored as ranges [from, to) so history stays correct.
+    A pause can carry "by": the id of the routine that caused it (ignore_by skips those)."""
     iso = d.isoformat()
     for p in routine.get("paused_ranges", []):
+        if ignore_by and p.get("by") == ignore_by:
+            continue
+        if p.get("days") and DAYS[d.weekday()] not in p["days"]:   # a weekly pause only covers its own weekdays
+            continue
         if p["from"] <= iso and (p.get("to") is None or iso < p["to"]):
+            return True
+    return False
+
+
+def paused_weekday(routine, day_key, today, ignore_by=None):
+    """Is this routine paused every week on this weekday (because another routine took its slot)?"""
+    for p in routine.get("paused_ranges", []):
+        if ignore_by and p.get("by") == ignore_by:
+            continue
+        if day_key in (p.get("days") or []) and (p.get("to") is None or p["to"] > today.isoformat()):
             return True
     return False
 
@@ -430,20 +445,30 @@ def describe_day(d):
     return d.strftime("%a %d %b %Y")
 
 
-def clash_with(fields, other, today):
-    """Names the day(s) on which two routines overlap, or returns None."""
+def clash_detail(fields, other, today, ignore_by=None):
+    """How two routines overlap, or None. Returns {"label": text, "date": iso or None, "days": [names] or None}.
+    A routine that is paused on a date, or on a weekday, does not overlap anything then."""
     mine_once, other_once = fields["repeat"] == "once", other.get("repeat") == "once"
     if mine_once and other_once:
-        same = fields["date"] == other.get("date")
-        return describe_day(date.fromisoformat(fields["date"])) if same else None
+        if fields["date"] != other.get("date"):
+            return None
+        d = date.fromisoformat(fields["date"])
+        if paused_on(other, d, ignore_by):
+            return None
+        return {"label": describe_day(d), "date": d.isoformat(), "days": None}
     if mine_once or other_once:
         one, repeating = (fields, other) if mine_once else (other, fields)
         d = date.fromisoformat(one["date"])
-        if d < today:  # a date that has already passed blocks nothing
+        if d < today or paused_on(other, d, ignore_by):  # a past date, or a paused one, blocks nothing
             return None
-        return describe_day(d) if DAYS[d.weekday()] in days_of(repeating["repeat"]) else None
-    shared = [d for d in DAYS if d in days_of(fields["repeat"]) and d in days_of(other.get("repeat", "daily"))]
-    return ", ".join(d.title() for d in shared) if shared else None
+        if DAYS[d.weekday()] not in days_of(repeating["repeat"]):
+            return None
+        return {"label": describe_day(d), "date": d.isoformat(), "days": None}
+    shared = [d for d in DAYS if d in days_of(fields["repeat"]) and d in days_of(other.get("repeat", "daily"))
+              and not paused_weekday(other, d, today, ignore_by)]
+    if not shared:
+        return None
+    return {"label": ", ".join(d.title() for d in shared), "date": None, "days": shared}
 
 
 def clash_fields(routine):
@@ -452,41 +477,90 @@ def clash_fields(routine):
             "repeat": routine.get("repeat", "daily"), "date": routine.get("date")}
 
 
-def find_clash(fields, exclude_id=None):
-    """Return an error message if another routine overlaps in time on the same day or date.
+def span_text(routine):
+    start = to_minutes(routine["time"])
+    end = min(start + routine.get("duration", DEFAULT_DURATION), 1440)
+    return f"{fmt_minutes(start)}-{fmt_minutes(end)}"
+
+
+def find_clashes(fields, exclude_id=None, ignore_pauses_by=None):
+    """Every other routine that overlaps in time on a shared day or date, as [(routine, detail), ...].
     Two routines overlap when their time ranges (start to start + duration) cross.
-    Paused routines never block anything."""
+    Routines that are paused, or paused on that date or weekday, never block anything."""
     today = today_local()
     start = to_minutes(fields["time"])
     end = min(start + fields["duration"], 1440)
     query = {"user_id": session["user_id"], "active": True, "paused": {"$ne": True}}
     if exclude_id is not None:
         query["_id"] = {"$ne": exclude_id}  # when editing, ignore the routine itself
+    found = []
     for other in routines.find(query):
         o_start = to_minutes(other["time"])
         o_end = min(o_start + other.get("duration", DEFAULT_DURATION), 1440)
         if start >= o_end or o_start >= end:
             continue
-        where = clash_with(fields, other, today)
-        if where:
-            return (f'"{other["title"]}" ({fmt_minutes(o_start)}-{fmt_minutes(o_end)}) overlaps with this routine '
-                    f'({fmt_minutes(start)}-{fmt_minutes(end)}) on {where}. '
-                    "Change the time, duration or day, or delete the other one.")
-    return None
+        detail = clash_detail(fields, other, today, ignore_pauses_by)
+        if detail:
+            found.append((other, detail))
+    return found
+
+
+def clash_message(fields, other, where):
+    start = to_minutes(fields["time"])
+    end = min(start + fields["duration"], 1440)
+    return (f'"{other["title"]}" ({span_text(other)}) overlaps with this routine '
+            f'({fmt_minutes(start)}-{fmt_minutes(end)}) on {where}. '
+            "Change the time, duration or day, or delete the other one.")
+
+
+def clash_response(fields, found):
+    """409 reply for a clash. The page asks Yes / No: Yes sends the request again with pause_conflicts,
+    which pauses the routines it overlaps, only on the dates or weekdays where they overlap."""
+    other, detail = found[0]
+    return jsonify({"error": clash_message(fields, other, detail["label"]), "needs_confirm": True,
+                    "clashes": [{"title": o["title"], "time": span_text(o), "where": d["label"]}
+                                for o, d in found]}), 409
+
+
+def pause_others_on(found, by_id):
+    """Pause the overlapping routines only where they overlap: one date, or the shared weekdays every week.
+    They carry on as normal at other times. Each pause remembers which routine caused it (by)."""
+    today_iso = today_local().isoformat()
+    for other, detail in found:
+        kept = [r for r in other.get("paused_ranges", []) if r.get("by") != by_id]   # drop this routine's older pauses
+        if detail["date"]:
+            nxt = (date.fromisoformat(detail["date"]) + timedelta(days=1)).isoformat()
+            new = {"from": detail["date"], "to": nxt, "by": by_id}
+        else:
+            new = {"from": today_iso, "to": None, "days": detail["days"], "by": by_id}
+        routines.update_one({"_id": other["_id"]}, {"$set": {"paused_ranges": kept + [new]}})
+
+
+def release_pauses_by(by_id):
+    """Undo the pauses a routine caused (it was deleted, moved, paused itself, or changed)."""
+    routines.update_many({"user_id": session["user_id"]}, {"$pull": {"paused_ranges": {"by": by_id}}})
+
+
+def release_pauses_on(routine_oid):
+    """A routine that is being saved or resumed takes priority again: remove the pauses others put on it."""
+    routines.update_one({"_id": routine_oid}, {"$pull": {"paused_ranges": {"by": {"$exists": True}}}})
 
 
 @app.route("/api/routines", methods=["POST"])
 @login_required
 def add_routine():
-    fields, error = read_routine_input(request.get_json() or {})
+    data = request.get_json() or {}
+    fields, error = read_routine_input(data)
     if error:
         return jsonify({"error": error}), 400
-    clash = find_clash(fields)
-    if clash:
-        return jsonify({"error": clash}), 409
+    found = find_clashes(fields)
+    if found and not data.get("pause_conflicts"):
+        return clash_response(fields, found)
     routine = {"user_id": session["user_id"], **fields, "active": True, "paused": False,
                "paused_ranges": [], "created_at": now_local_naive()}
     routine["_id"] = routines.insert_one(routine).inserted_id
+    if found:
+        pause_others_on(found, str(routine["_id"]))
     return jsonify(serialize(routine)), 201
 
 
@@ -496,13 +570,24 @@ def update_routine(routine_id):
     routine = get_owned(routine_id)
     if not routine:
         return jsonify({"error": "Not found"}), 404
-    fields, error = read_routine_input(request.get_json() or {}, existing=routine)
+    data = request.get_json() or {}
+    fields, error = read_routine_input(data, existing=routine)
     if error:
         return jsonify({"error": error}), 400
-    if not routine.get("paused"):
-        clash = find_clash(fields, exclude_id=routine["_id"])
-        if clash:
-            return jsonify({"error": clash}), 409
+    rid = str(routine["_id"])
+    same_slot = (routine.get("repeat") == fields["repeat"] and routine.get("date") == fields.get("date")
+                 and routine.get("time") == fields["time"]
+                 and routine.get("duration", DEFAULT_DURATION) == fields["duration"])
+    found = []
+    if not same_slot:   # a new day, date or time: check again, and re-ask about anything it would now overlap
+        if not routine.get("paused"):
+            found = find_clashes(fields, exclude_id=routine["_id"], ignore_pauses_by=rid)
+            if found and not data.get("pause_conflicts"):
+                return clash_response(fields, found)
+        release_pauses_by(rid)
+        release_pauses_on(routine["_id"])
+        if found:
+            pause_others_on(found, rid)
     change = {"$set": fields}
     gone = [k for k in ("date", "weekly_target", "steps") if k not in fields]  # no longer one-time / no checklist
     if gone:
@@ -658,11 +743,13 @@ def note_routine(routine_id):
 @app.route("/api/routines/<routine_id>/pause", methods=["POST"])
 @login_required
 def pause_routine(routine_id):
-    """Pause from today on. Past days keep their history; paused days are not counted as missed."""
+    """Pause from today on. Past days keep their history; paused days are not counted as missed.
+    Routines this one had paused to take their slot get that time back."""
     routine = get_owned(routine_id)
     if not routine:
         return jsonify({"error": "Not found"}), 404
     if not routine.get("paused"):
+        release_pauses_by(routine_id)
         ranges = routine.get("paused_ranges", []) + [{"from": today_local().isoformat(), "to": None}]
         routines.update_one({"_id": routine["_id"]}, {"$set": {"paused": True, "paused_ranges": ranges}})
     return jsonify({"paused": True})
@@ -671,19 +758,26 @@ def pause_routine(routine_id):
 @app.route("/api/routines/<routine_id>/resume", methods=["POST"])
 @login_required
 def resume_routine(routine_id):
+    """Resume a paused routine. If something else took its time slot meanwhile, the page asks Yes / No
+    and Yes pauses that other routine where they overlap."""
     routine = get_owned(routine_id)
     if not routine:
         return jsonify({"error": "Not found"}), 404
     if routine.get("paused"):
-        clash = find_clash(clash_fields(routine), exclude_id=routine["_id"])
-        if clash:  # something else took its time slot while it was paused
-            return jsonify({"error": clash}), 409
+        data = request.get_json(silent=True) or {}
+        fields = clash_fields(routine)
+        found = find_clashes(fields, exclude_id=routine["_id"])
+        if found and not data.get("pause_conflicts"):
+            return clash_response(fields, found)
         today_iso = today_local().isoformat()
         ranges = routine.get("paused_ranges", [])
         for p in ranges:
-            if p.get("to") is None:
+            if p.get("to") is None and not p.get("days"):   # the pause being ended; weekly pauses by others are cleared below
                 p["to"] = today_iso
         routines.update_one({"_id": routine["_id"]}, {"$set": {"paused": False, "paused_ranges": ranges}})
+        release_pauses_on(routine["_id"])
+        if found:
+            pause_others_on(found, str(routine["_id"]))
     return jsonify({"paused": False})
 
 
@@ -693,6 +787,7 @@ def delete_routine(routine_id):
     routine = get_owned(routine_id)
     if not routine:
         return jsonify({"error": "Not found"}), 404
+    release_pauses_by(routine_id)
     routines.delete_one({"_id": routine["_id"]})
     logs.delete_many({"user_id": session["user_id"], "routine_id": routine_id})
     return jsonify({"deleted": routine_id})
