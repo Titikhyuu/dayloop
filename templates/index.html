@@ -14,13 +14,13 @@
 <title>DayLoop</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script>
 // Apply the saved theme before the page paints, so there is no flash of the wrong colors.
 (function () {
   try {
     var t = localStorage.getItem("dayloop-theme");
-    if (!t) t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    if (!t) t = "dark";
     document.documentElement.dataset.theme = t;
   } catch (e) { document.documentElement.dataset.theme = "light"; }
 })();
@@ -30,7 +30,7 @@
     color-scheme:light;
     --haze:#f7f6fb; --ink:#2d2a3e; --muted:#6d6985; --line:#e8e5f1; --soft:#f0eef8; --track:#e9e6f4;
     --card:#ffffff; --seg:#ece9f6; --shadow:rgba(45,42,62,.1);
-    --lilac:#5b6cf0; --lilac-dk:#4a5ae0; --lilac-bg:#e4e8fe; --on-lilac:#ffffff; --glow:rgba(91,108,240,.10);
+    --lilac:#5b6cf0; --lilac-dk:#4a5ae0; --lilac-bg:#e4e8fe; --on-lilac:#ffffff; --glow:rgba(255,138,43,.10);
     --mint:#8fdab9; --danger:#b3394f; --danger-bg:#fdf0f3;
     --health-bg:#def5ea; --health:#27704f;   --study-bg:#e8e4fb;  --study:#4f41b8;
     --work-bg:#dcefff;   --work:#25609c;     --personal-bg:#fde4ee; --personal:#a53a70;
@@ -181,14 +181,14 @@
   /* Schedule */
   .sheet { background:var(--card); border:1px solid var(--line); border-radius:26px; padding:28px;
            box-shadow:0 1px 2px var(--shadow), 0 14px 30px -22px var(--shadow); }
-  .sheet.editing { border-color:var(--lilac); box-shadow:0 0 0 3px rgba(91,108,240,.14); }
+  .sheet.editing { border-color:var(--lilac); box-shadow:0 0 0 3px rgba(255,138,43,.14); }
   .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin:18px 0; }
   .grid .field:first-child { grid-column:1 / -1; }
   label, .lbl { display:block; font-size:13px; font-weight:500; color:var(--muted); margin-bottom:6px; }
   input[type=text], input[type=password], input[type=time], input[type=date], input[type=number], select { width:100%; padding:11px 14px;
         background:var(--soft); border:1px solid transparent; border-radius:12px; color:var(--ink); font:inherit; font-size:15px; }
   input[type=text]:focus, input[type=password]:focus, input[type=time]:focus, input[type=date]:focus, input[type=number]:focus, select:focus {
-        outline:none; border-color:var(--lilac); background:var(--card); box-shadow:0 0 0 3px rgba(91,108,240,.18); }
+        outline:none; border-color:var(--lilac); background:var(--card); box-shadow:0 0 0 3px rgba(255,138,43,.18); }
   .chips { display:flex; gap:6px; flex-wrap:wrap; }
   .chip input { position:absolute; opacity:0; pointer-events:none; }
   .chip span { display:inline-block; padding:7px 15px; border-radius:99px; background:var(--soft); font-size:14px;
@@ -325,6 +325,60 @@
   dialog li { margin-bottom:4px; color:var(--ink); font-weight:500; }
   .dlg-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:18px; }
 
+  /* List / Table switch and tables */
+  .headtools { display:flex; align-items:center; gap:12px; }
+  .viewseg { display:inline-flex; gap:2px; padding:3px; background:var(--soft); border-radius:99px; }
+  .viewseg button { background:none; border:none; padding:4px 13px; border-radius:99px; font:inherit; font-size:13px;
+                    color:var(--muted); cursor:pointer; transition:background .18s ease, color .18s ease; }
+  .viewseg button:hover { color:var(--ink); }
+  .viewseg button[aria-pressed="true"] { background:var(--card); color:var(--ink); font-weight:600; box-shadow:0 1px 2px var(--shadow); }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  .tablewrap { background:var(--card); border:1px solid var(--line); border-radius:20px; overflow-x:auto;
+               box-shadow:0 1px 2px var(--shadow); }
+  table.rt { width:100%; border-collapse:collapse; font-size:14.5px; }
+  table.rt.today { min-width:780px; }
+  table.rt.once, table.rt.week { min-width:600px; }
+  table.rt th { text-align:left; font-size:12.5px; font-weight:600; color:var(--muted); padding:12px 14px;
+                background:var(--soft); border-bottom:1px solid var(--line); white-space:nowrap; }
+  table.rt td { padding:12px 14px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  table.rt tbody tr:last-child td { border-bottom:none; }
+  table.rt tbody tr:hover td { background:var(--soft); }
+  table.rt .c-check { width:46px; }
+  table.rt .c-time { white-space:nowrap; font-variant-numeric:tabular-nums; }
+  table.rt .c-cat { white-space:nowrap; color:var(--tone); font-weight:500; }
+  table.rt .c-cat .dot { width:8px; height:8px; border-radius:50%; background:var(--tone); display:inline-block; margin-right:8px; }
+  table.rt .c-title .ttl { font-size:15px; }
+  table.rt .c-title .meta { margin-top:4px; }
+  table.rt .chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  table.rt .c-acts .acts { justify-content:flex-start; flex-wrap:nowrap; }
+  table.rt .noteinput { margin-top:0; min-width:160px; }
+  table.rt tr.done .ttl { text-decoration:line-through; color:var(--muted); }
+  table.rt tr.done td:not(.c-check) { color:var(--muted); }
+  table.rt tr.skipped .ttl { color:var(--muted); }
+  table.rt tr.paused { opacity:.72; }
+  .tagwhen.okchip { background:var(--mint); color:#14503a; }
+
+  /* Weekly timetable (the table view of "Your week"), like a class routine */
+  table.tt { width:100%; min-width:760px; border-collapse:separate; border-spacing:0; table-layout:fixed; }
+  table.tt th, table.tt td { border-bottom:1px solid var(--line); border-right:1px solid var(--line);
+                             padding:8px; text-align:center; vertical-align:middle; }
+  table.tt th:last-child, table.tt td:last-child { border-right:none; }
+  table.tt tbody tr:last-child th, table.tt tbody tr:last-child td { border-bottom:none; }
+  table.tt thead th { background:var(--soft); font-size:13px; font-weight:600; color:var(--muted); padding:12px 8px; letter-spacing:.02em; }
+  table.tt thead th.tt-today { background:var(--lilac); color:var(--on-lilac); }
+  table.tt th.tt-time { width:92px; background:var(--soft); font-size:13px; font-weight:600; color:var(--muted);
+                        font-variant-numeric:tabular-nums; position:sticky; left:0; z-index:1; }
+  table.tt td.tt-today { background:var(--glow); }
+  .tt-cell { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; width:100%; min-height:58px;
+             padding:8px 6px; border:none; border-radius:12px; background:var(--bg); color:var(--tone); cursor:pointer;
+             font:inherit; text-align:center; transition:transform .12s ease, box-shadow .18s ease; }
+  .tt-cell:hover { transform:translateY(-1px); box-shadow:0 8px 16px -12px var(--shadow); }
+  .tt-cell.paused { opacity:.55; }
+  .tt-title { font-weight:600; font-size:13.5px; line-height:1.25; color:var(--ink); word-break:break-word; }
+  .tt-range { font-size:11.5px; font-weight:500; font-variant-numeric:tabular-nums; color:var(--tone); }
+  .tt-free { color:var(--muted); opacity:.5; }
+  .tt-hint { color:var(--muted); font-size:13.5px; margin:10px 2px 0; }
+
   /* Account page */
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin:18px 0; }
   .msg { color:var(--danger); font-size:14px; }
@@ -347,6 +401,133 @@
   .stepline input { width:17px; height:17px; margin:0; accent-color:var(--lilac); cursor:pointer; flex:none; }
   .stepline input:disabled { cursor:not-allowed; }
   .stepline.on span { color:var(--muted); text-decoration:line-through; }
+
+  /* ===== Spotify-style look: near-black panels, green accent, pill buttons, track-list rows ===== */
+  :root {
+    --haze:#ededed; --panel:#ffffff; --ink:#121212; --muted:#5f5f5f; --line:#e2e2e2; --soft:#ececec; --track:#d4d4d4;
+    --card:#f4f4f4; --card-hover:#e8e8e8; --shadow:rgba(0,0,0,.12);
+    --lilac:#f97316; --lilac-dk:#ea580c; --lilac-bg:#ffe8d6; --on-lilac:#000000; --mint:#f97316;
+    --danger:#c0293f; --danger-bg:#fbe9ec; --glow:rgba(249,115,22,.22); --sel-bg:#121212; --sel-fg:#ffffff;
+    --font:"Figtree",system-ui,-apple-system,"Segoe UI",sans-serif;
+  }
+  :root[data-theme="dark"] {
+    --haze:#000000; --panel:#121212; --ink:#ffffff; --muted:#b3b3b3; --line:#2a2a2a; --soft:#2a2a2a; --track:#4d4d4d;
+    --card:#181818; --card-hover:#282828; --shadow:rgba(0,0,0,.5);
+    --lilac:#ff8a2b; --lilac-dk:#ffa04d; --lilac-bg:#3a2210; --on-lilac:#000000; --mint:#ff8a2b;
+    --danger:#f3727f; --danger-bg:#3a1f23; --glow:rgba(255,138,43,.30); --sel-bg:#ffffff; --sel-fg:#000000;
+  }
+  body { background:var(--haze); }
+
+  /* shell: sidebar and main panel */
+  .app { display:grid; grid-template-columns:300px minmax(0,1fr); gap:8px; padding:8px; min-height:100vh; }
+  .side { position:sticky; top:8px; height:calc(100vh - 16px); display:flex; flex-direction:column; gap:8px; min-height:0; }
+  .side-card { background:var(--panel); border-radius:8px; padding:16px 12px; }
+  .side .brand { padding:4px 12px 14px; font-size:20px; font-weight:800; letter-spacing:-.02em; }
+  .mark { background:var(--lilac); border-radius:50%; width:32px; height:32px; }
+  .side .seg { display:flex; flex-direction:column; gap:2px; padding:0; margin:0; background:none; border-radius:0; }
+  .side .seg button { display:flex; align-items:center; gap:16px; width:100%; text-align:left; padding:10px 12px;
+                      border-radius:6px; font-size:15.5px; font-weight:700; color:var(--muted); }
+  .side .seg button svg { flex:none; }
+  .side .seg button:hover { color:var(--ink); background:none; }
+  .side .seg button[aria-selected="true"] { background:none; box-shadow:none; color:var(--ink); }
+  .brand-top { display:none; }
+
+  .page { max-width:none; margin:0; padding:16px 32px 64px; border-radius:8px; min-width:0;
+          background:linear-gradient(180deg, var(--glow) 0, transparent 340px), var(--panel); }
+  .page > section, .page > .hello, .page > .date { max-width:1040px; }
+  .top { margin-bottom:20px; justify-content:flex-end; }
+  .who .chipbtn { background:var(--soft); border:none; }
+  .who .chipbtn:hover { background:var(--card-hover); transform:scale(1.06); }
+  .hello { font-size:clamp(30px, 4.4vw, 54px); font-weight:800; letter-spacing:-.04em; line-height:1.05; }
+  .date { margin:8px 0 28px; font-weight:500; }
+  h2 { font-size:22px; font-weight:800; letter-spacing:-.02em; }
+
+  /* buttons: pills, bold, a little bigger on hover */
+  .btn { border-radius:500px; padding:12px 32px; font-weight:700; box-shadow:none; }
+  .btn:hover { background:var(--lilac-dk); transform:scale(1.04); box-shadow:none; }
+  .btn:active { transform:scale(1); }
+  .btn-ghost { background:none; border:1px solid #7c7c7c; border-radius:500px; padding:11px 24px; font-weight:700; color:var(--ink); }
+  .btn-ghost:hover { background:none; border-color:var(--ink); transform:scale(1.04); }
+  .chipbtn { background:none; border:1px solid #7c7c7c; font-weight:700; padding:6px 16px; }
+  .chipbtn:hover { border-color:var(--ink); color:var(--ink); transform:scale(1.04); }
+  .chipbtn.del:hover { border-color:var(--danger); color:var(--danger); background:var(--danger-bg); }
+  .textbtn { font-weight:700; }
+  .link { font-weight:700; }
+
+  /* inputs */
+  input[type=text], input[type=password], input[type=time], input[type=date], input[type=number], select { border-radius:6px; background:var(--soft); }
+  input[type=text]:focus, input[type=password]:focus, input[type=time]:focus, input[type=date]:focus, input[type=number]:focus, select:focus {
+    border-color:var(--ink); background:var(--soft); box-shadow:none; }
+  .noteinput { background:rgba(255,255,255,.07); border-radius:6px; }
+  :root:not([data-theme="dark"]) .noteinput { background:rgba(0,0,0,.05); }
+  .noteinput:focus { border-color:var(--ink); }
+
+  /* cards and panels */
+  .sheet { background:var(--card); border:none; border-radius:8px; padding:24px; box-shadow:none; }
+  .sheet.editing { box-shadow:0 0 0 2px var(--lilac); }
+  .sheet.danger { border:none; box-shadow:0 0 0 1px var(--danger); }
+  .facts { border:none; border-radius:8px; background:var(--card); }
+  .insight { border-radius:8px; }
+  .tablewrap { border:none; border-radius:8px; background:var(--card); box-shadow:none; }
+  .empty { border-radius:8px; background:none; border:1px dashed #4d4d4d; }
+  .badge { border-radius:8px; }
+  dialog { border-radius:8px; border:none; }
+  .meter { height:4px; border-radius:2px; }
+  .meter span { border-radius:2px; }
+
+  /* routines: rows like a track list, tinted by category */
+  .stack { gap:8px; }
+  .pebble { background:color-mix(in srgb, var(--tone) 14%, var(--card)); border:none; border-radius:8px; padding:14px 16px; }
+  .pebble:hover { background:color-mix(in srgb, var(--tone) 22%, var(--card)); transform:none; box-shadow:none; }
+  .pebble.done { background:none; }
+  .pebble.done:hover { background:var(--card-hover); }
+  .pebble.skipped { background:none; border:1px dashed #4d4d4d; }
+  .ttl { font-weight:700; }
+  .check:checked { background:var(--lilac); border-color:var(--lilac); }
+  .check:checked::after { border-color:#000; }
+  .tagwhen { background:var(--soft); }
+  .tagwhen.okchip { background:var(--lilac); color:#000; }
+
+  /* chips and switches: white when selected, like Spotify's filter chips */
+  .subseg, .viewseg { background:none; padding:0; gap:8px; }
+  .subseg button, .viewseg button { background:var(--soft); color:var(--ink); padding:7px 16px; border-radius:99px; font-weight:500; }
+  .subseg button:hover, .viewseg button:hover { background:var(--card-hover); color:var(--ink); }
+  .subseg button[aria-selected="true"], .viewseg button[aria-pressed="true"] { background:var(--sel-bg); color:var(--sel-fg); box-shadow:none; font-weight:600; }
+  .subseg button.istoday[aria-selected="true"]::after { background:var(--sel-fg); }
+  .fchip.on { background:var(--sel-bg); border-color:var(--sel-bg); color:var(--sel-fg); }
+  .chip input:checked + span { background:var(--sel-bg); color:var(--sel-fg); }
+  .filters .fselect { background-color:var(--soft); border:none; font-weight:600; }
+  .filters .fselect:hover { background-color:var(--card-hover); }
+  .daynav input[type=date] { background:var(--soft); border:none; }
+
+  /* tables */
+  table.rt thead th { background:none; text-transform:uppercase; letter-spacing:.08em; font-size:11.5px; }
+  table.rt tbody tr:hover td { background:var(--card-hover); }
+  table.tt thead th { background:var(--soft); }
+
+  @media (max-width:900px) {
+    .app { grid-template-columns:1fr; padding:0; }
+    .side { position:fixed; left:0; right:0; bottom:0; top:auto; height:auto; z-index:30; flex-direction:row; gap:0;
+            background:color-mix(in srgb, var(--haze) 94%, transparent); backdrop-filter:blur(10px);
+            border-top:1px solid var(--line); padding:6px 8px calc(6px + env(safe-area-inset-bottom)); }
+    .side-card { background:none; padding:0; width:100%; }
+    .side .brand, .lib, .side-now { display:none; }
+    .side .seg { flex-direction:row; justify-content:space-around; }
+    .side .seg button { flex-direction:column; gap:3px; font-size:11.5px; padding:6px 4px; width:auto; flex:1; align-items:center; text-align:center; }
+    .page { border-radius:0; padding:16px 16px 110px; min-height:100vh; }
+    .top { justify-content:space-between; }
+    .brand-top { display:flex; font-size:18px; font-weight:800; }
+  }
+
+  /* sidebar: progress, up next, quick add */
+  .side-now { flex:1; display:flex; flex-direction:column; gap:24px; padding:20px 20px 16px; }
+  .now-label { font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:8px; }
+  .now-big { font-size:26px; font-weight:800; letter-spacing:-.02em; margin-bottom:12px; }
+  .now-title { font-size:18px; font-weight:700; line-height:1.25; margin-bottom:4px; word-break:break-word; }
+  .now-sub { color:var(--muted); font-size:14px; margin-top:10px; }
+  .now-next .now-sub { margin-top:0; }
+  .now-sub.warn { color:var(--danger); margin-top:6px; font-weight:600; }
+  .side-add { margin-top:auto; width:100%; }
 
   /* Motion and button polish */
   .btn, .btn-ghost, .chipbtn, .fchip, .textbtn, .seg button, .subseg button, .check, .noteinput {
@@ -387,16 +568,50 @@
     .who { gap:6px; }
     .who .chipbtn { width:34px; height:34px; }
   }
+  @media (max-width:560px) { .page { padding:16px 14px 110px; } .hello { font-size:32px; } }
   @media (prefers-reduced-motion:reduce) { * { transition:none !important; animation:none !important; } }
 </style>
 </head>
 <body>
-<div class="page">
-  <header class="top">
-    <div class="brand">
+<div class="app">
+  <aside class="side" aria-label="Main">
+    <div class="side-card">
+      <div class="brand">
       <span class="mark">
         <svg width="18" height="18" viewBox="0 0 28 28" aria-hidden="true">
-          <circle cx="14" cy="14" r="9" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"
+          <circle cx="14" cy="14" r="9" fill="none" stroke="#000" stroke-width="3.5" stroke-linecap="round"
+                  stroke-dasharray="44 13" transform="rotate(-70 14 14)"/>
+        </svg>
+      </span>
+      DayLoop
+    </div>
+      <nav class="seg" role="tablist" aria-label="Sections">
+        <button role="tab" aria-selected="true" data-tab="today"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Today</span></button>
+        <button role="tab" aria-selected="false" data-tab="schedule"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg><span>Schedule</span></button>
+        <button role="tab" aria-selected="false" data-tab="progress"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15v3M12 9v9M17 5v13"/></svg><span>Reports</span></button>
+      </nav>
+    </div>
+    <div class="side-card side-now">
+      <section aria-label="Today's progress">
+        <div class="now-label">Today</div>
+        <div class="now-big" id="side-progress">Nothing planned</div>
+        <div class="meter"><span id="side-meter"></span></div>
+        <div class="now-sub" id="side-streak"></div>
+      </section>
+      <section aria-label="Up next">
+        <div class="now-label">Up next</div>
+        <div class="now-next" id="side-next"></div>
+      </section>
+      <button class="btn side-add" type="button" onclick="goAdd()">+ Add routine</button>
+    </div>
+  </aside>
+
+  <div class="page">
+  <header class="top">
+    <div class="brand brand-top">
+      <span class="mark">
+        <svg width="18" height="18" viewBox="0 0 28 28" aria-hidden="true">
+          <circle cx="14" cy="14" r="9" fill="none" stroke="#000" stroke-width="3.5" stroke-linecap="round"
                   stroke-dasharray="44 13" transform="rotate(-70 14 14)"/>
         </svg>
       </span>
@@ -412,11 +627,6 @@
   <h1 class="hello" id="hello">Hello</h1>
   <p class="date" id="today-date"></p>
 
-  <nav class="seg" role="tablist" aria-label="Sections">
-    <button role="tab" aria-selected="true" data-tab="today">Today</button>
-    <button role="tab" aria-selected="false" data-tab="schedule">Schedule</button>
-    <button role="tab" aria-selected="false" data-tab="progress">Reports</button>
-  </nav>
 
   <!-- TODAY -->
   <section class="tab" id="tab-today">
@@ -432,7 +642,15 @@
     <p class="summary" id="summary"></p>
     <div class="meter"><span id="meter"></span></div>
     <p class="pastnote" id="past-note" hidden></p>
-    <div class="listhead"><h2 id="today-title">Today's routines</h2><button class="textbtn" onclick="goAdd()">Add routine</button></div>
+    <div class="listhead"><h2 id="today-title">Today's routines</h2>
+      <div class="headtools">
+      <div class="viewseg" role="group" aria-label="How to show routines">
+        <button type="button" data-view="list" aria-pressed="true">List</button>
+        <button type="button" data-view="table" aria-pressed="false">Table</button>
+      </div>
+        <button class="textbtn" onclick="goAdd()">Add routine</button>
+      </div>
+    </div>
     <div class="stack" id="today-box"></div>
   </section>
 
@@ -487,7 +705,12 @@
         <span id="form-msg" role="alert"></span>
       </div>
     </div>
-    <div class="listhead"><h2>Your routines</h2></div>
+    <div class="listhead"><h2>Your routines</h2>
+      <div class="viewseg" role="group" aria-label="How to show routines">
+        <button type="button" data-view="list" aria-pressed="true">List</button>
+        <button type="button" data-view="table" aria-pressed="false">Table</button>
+      </div>
+    </div>
     <div class="subseg" id="list-seg" role="tablist" aria-label="Routine lists">
       <button type="button" role="tab" aria-selected="false" data-list="once">One-time <span class="count" id="count-once"></span></button>
       <button type="button" role="tab" aria-selected="true" data-list="week">Your week <span class="count" id="count-week"></span></button>
@@ -612,6 +835,7 @@
       <div class="sheet" id="s-routines"></div>
     </div>
   </section>
+  </div>
 </div>
 
 <dialog id="confirm-dlg" aria-labelledby="dlg-title">
@@ -658,6 +882,8 @@ let streak = 0;
 let viewOffset = 0;                   // 0 = today, -1 = yesterday, ...
 let catFilter = "";                   // "" means all categories
 let knownCats = [];
+let viewMode = ls.get("dayloop-view") === "table" ? "table" : "list";   // how routines are shown: list or table
+let onceRoutines = [];
 let todayItems = [];
 let reminderItems = [];
 const counts = { done: 0, total: 0, skipped: 0 };
@@ -718,7 +944,7 @@ function applyThemeButton() {
   tb.innerHTML = dark ? SUN : MOON;
   tb.setAttribute("aria-label", label);
   tb.title = label;
-  document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#15141d" : "#f7f6fb");
+  document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#000000" : "#ededed");
 }
 document.getElementById("theme-btn").addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
@@ -806,15 +1032,17 @@ function renderFilters() {
       o.selected = val === catFilter;
       sel.append(o);
     });
-    sel.addEventListener("change", () => {
-      catFilter = sel.value;
-      document.querySelectorAll(".fselect").forEach(x => { x.value = catFilter; });   // keep the Today and Reports dropdowns in step
-      renderToday();
-      loadStats();
-      if (repPeriod !== "overview" && !document.getElementById("tab-progress").hidden) loadSummary();
-    });
+    sel.addEventListener("change", () => setCategory(sel.value));
     box.append(sel);
   });
+}
+// Choosing a category in the dropdown filters Today and Reports.
+function setCategory(val) {
+  catFilter = val;
+  document.querySelectorAll(".fselect").forEach(x => { x.value = val; });
+  renderToday();
+  loadStats();
+  if (repPeriod !== "overview" && !document.getElementById("tab-progress").hidden) loadSummary();
 }
 const catQuery = () => catFilter ? "category=" + encodeURIComponent(catFilter) : "";
 
@@ -842,18 +1070,82 @@ function renderSummary() {
   document.getElementById("meter").style.width = total ? (done / total * 100) + "%" : "0%";
 }
 
+/* ---------- sidebar: today's progress, what is next, quick add ---------- */
+function renderSide() {
+  const active = (reminderItems || []).filter(r => !r.skipped);          // today's routines, whatever day is on screen
+  const done = active.filter(r => r.done).length;
+  document.getElementById("side-progress").textContent = active.length ? done + " of " + active.length + " done" : "Nothing planned";
+  document.getElementById("side-meter").style.width = active.length ? (done / active.length * 100) + "%" : "0%";
+  document.getElementById("side-streak").textContent = streak > 0 ? streak + "-day streak" : "Finish a routine to start a streak";
+
+  const now = nowInTz(), nowMin = now.hour * 60 + now.minute;
+  const open = active.filter(r => !r.done).sort((a, b) => a.time.localeCompare(b.time));
+  const upcoming = open.find(r => toMin(r.time) >= nowMin);
+  const late = open.filter(r => toMin(r.time) < nowMin);
+  const pick = upcoming || late[0];
+  const span = m => { const a = Math.abs(m); return a < 60 ? a + " min" : Math.floor(a / 60) + " h" + (a % 60 ? " " + (a % 60) + " min" : ""); };
+  const when = m => m === 0 ? "starting now" : m > 0 ? "in " + span(m) : span(m) + " ago";
+
+  const box = document.getElementById("side-next");
+  box.innerHTML = "";
+  if (pick) {
+    box.append(el("div", "now-title", pick.title));
+    box.append(el("div", "now-sub", timeSpan(pick) + " \u00b7 " + when(toMin(pick.time) - nowMin)));
+    if (upcoming && late.length) box.append(el("div", "now-sub warn", late.length + " overdue"));
+    else if (!upcoming) box.append(el("div", "now-sub warn", "Overdue"));
+  } else {
+    box.append(el("div", "now-sub", active.length ? "You are all done for today." : "Nothing is scheduled for today."));
+  }
+}
+
 async function loadToday() {
   const res = await api("/api/routines/today" + (viewOffset !== 0 ? "?date=" + viewISO() : ""));
   if (!res.ok) return;
   todayItems = await res.json();
   if (viewOffset === 0) reminderItems = todayItems;
+  renderSide();
   renderToday();
   if (viewOffset === 0) checkReminders();
 }
 
-function todayRow(r, isToday, hhmm) {
-  const row = el("div", "pebble " + catClass(r.category) + (r.done ? " done" : "") + (r.skipped ? " skipped" : ""));
+// A simple table. cells are [class, content] pairs; content can be text, an element, or a list of them.
+function makeTable(cls, headers, rows) {
+  const wrap = el("div", "tablewrap");
+  const table = el("table", "rt " + cls);
+  const head = el("thead"), hr = el("tr");
+  headers.forEach(h => {
+    const th = el("th");
+    th.scope = "col";
+    if (h.startsWith("~")) th.append(el("span", "sr", h.slice(1))); else th.textContent = h;   // ~ = hidden label
+    hr.append(th);
+  });
+  head.append(hr);
+  const body = el("tbody");
+  rows.forEach(row => {
+    const tr = el("tr", row.cls || "");
+    row.cells.forEach(([tdClass, content]) => {
+      const td = el("td", tdClass);
+      [].concat(content).forEach(x => td.append(x));
+      tr.append(td);
+    });
+    body.append(tr);
+  });
+  table.append(head, body);
+  wrap.append(table);
+  return wrap;
+}
+const catCell = r => [el("i", "dot"), cap(r.category)];
+// Title, with the small tags (steps, paused) underneath when there are any.
+function titleCell(r) {
+  const out = [el("div", "ttl", r.title)];
+  const meta = el("div", "meta");
+  pausedTag(meta, r);
+  if (meta.children.length) out.push(meta);
+  return out;
+}
 
+// The interactive pieces of one Today routine, shared by the list and the table.
+function todayParts(r, isToday, hhmm) {
   const note = document.createElement("input");
   note.type = "text"; note.className = "noteinput"; note.maxLength = 200;
   note.placeholder = "Add a note (optional)"; note.value = r.note || "";
@@ -871,17 +1163,16 @@ function todayRow(r, isToday, hhmm) {
     refresh();
   });
 
-  const info = el("div");
-  info.append(el("div", "ttl", r.title));
-  const meta = el("div", "meta");
-  meta.append(el("span", "tm", timeSpan(r)), el("span", "tone", cap(r.category)));
-  if (!r.done && !r.skipped && isToday && r.time < hhmm) meta.append(el("span", "late", "Overdue"));
-  if (r.skipped) meta.append(el("span", "tagwhen", "Skipped"));
-  if (r.repeat === "once") meta.append(el("span", "tagwhen", "One-time"));
+  const overdue = !r.done && !r.skipped && isToday && r.time < hhmm;
+  const tags = [];
+  if (overdue) tags.push(el("span", "late", "Overdue"));
+  if (r.skipped) tags.push(el("span", "tagwhen", "Skipped"));
+  if (r.repeat === "once") tags.push(el("span", "tagwhen", "One-time"));
+
   let stepsEl = null;
   if (r.steps && r.steps.length) {
     const doneN = r.steps.filter(x => x.done).length;
-    meta.append(el("span", "tagwhen", doneN + "/" + r.steps.length + " steps"));
+    tags.push(el("span", "tagwhen", doneN + "/" + r.steps.length + " steps"));
     stepsEl = el("div", "steps");
     r.steps.forEach(st => {
       const lab = el("label", "stepline" + (st.done ? " on" : ""));
@@ -895,28 +1186,61 @@ function todayRow(r, isToday, hhmm) {
       stepsEl.append(lab);
     });
   }
-  info.append(meta, ...(stepsEl ? [stepsEl] : []), note);
 
-  const acts = el("div", "acts col");
+  const buttons = [];
   if (r.skipped) {
     const un = el("button", "chipbtn", "Unskip");
     un.addEventListener("click", async () => { await api(`/api/routines/${r._id}/undo`, post(dayBody())); refresh(); });
-    acts.append(un);
+    buttons.push(un);
   } else if (!r.done && viewOffset <= 0) {
     const sk = el("button", "chipbtn", "Skip");
     sk.title = "Skip without counting it as missed or breaking your streak";
     sk.setAttribute("aria-label", "Skip " + r.title);
     sk.addEventListener("click", async () => { await api(`/api/routines/${r._id}/skip`, post(dayBody({ note: note.value }))); refresh(); });
-    acts.append(sk);
+    buttons.push(sk);
   }
   const edit = el("button", "chipbtn", "Edit");
   edit.setAttribute("aria-label", "Edit " + r.title);
   edit.addEventListener("click", () => startEdit(r));
-  acts.append(edit);
+  buttons.push(edit);
 
-  if (viewOffset > 0) { cb.disabled = true; note.hidden = true; }   // preview only: edit is still allowed
-  row.append(cb, info, acts);
+  if (viewOffset > 0) { cb.disabled = true; note.hidden = true; }   // a coming day is a preview: edit only
+  return { note, cb, tags, stepsEl, buttons, overdue };
+}
+
+function todayRow(r, isToday, hhmm) {
+  const row = el("div", "pebble " + catClass(r.category) + (r.done ? " done" : "") + (r.skipped ? " skipped" : ""));
+  const p = todayParts(r, isToday, hhmm);
+  const info = el("div");
+  info.append(el("div", "ttl", r.title));
+  const meta = el("div", "meta");
+  meta.append(el("span", "tm", timeSpan(r)), el("span", "tone", cap(r.category)), ...p.tags);
+  info.append(meta, ...(p.stepsEl ? [p.stepsEl] : []), p.note);
+  const acts = el("div", "acts col");
+  acts.append(...p.buttons);
+  row.append(p.cb, info, acts);
   return row;
+}
+
+function todayTable(items, isToday, hhmm) {
+  const rows = items.map(r => {
+    const p = todayParts(r, isToday, hhmm);
+    // one clear status first (Overdue and Skipped come from the tags), then One-time and the step count
+    const status = [];
+    if (r.done) status.push(el("span", "tagwhen okchip", "Done"));
+    else if (!r.skipped && !p.overdue) status.push(el("span", "tagwhen", viewOffset < 0 ? "Not done" : viewOffset > 0 ? "Planned" : "To do"));
+    const chips = el("div", "chips");
+    chips.append(...status, ...p.tags);
+    const title = [el("div", "ttl", r.title)];
+    if (p.stepsEl) title.push(p.stepsEl);
+    const acts = el("div", "acts");
+    acts.append(...p.buttons);
+    return { cls: catClass(r.category) + (r.done ? " done" : "") + (r.skipped ? " skipped" : ""), cells: [
+      ["c-check", p.cb], ["c-time", timeSpan(r)], ["c-title", title], ["c-cat", catCell(r)],
+      ["c-status", chips], ["c-note", p.note], ["c-acts", acts],
+    ] };
+  });
+  return makeTable("today", ["Done", "Time", "Routine", "Category", "Status", "Note", "~Actions"], rows);
 }
 
 function renderToday() {
@@ -938,7 +1262,8 @@ function renderToday() {
       box.append(el("div", "empty", catFilter ? "Nothing in this category on this day." : "Nothing was scheduled on this day."));
     }
   }
-  items.forEach(r => box.append(todayRow(r, isToday, hhmm)));
+  if (viewMode === "table" && items.length) box.append(todayTable(items, isToday, hhmm));
+  else items.forEach(r => box.append(todayRow(r, isToday, hhmm)));
 
   counts.skipped = items.filter(r => r.skipped).length;
   counts.done = items.filter(r => r.done).length;
@@ -1023,10 +1348,85 @@ async function loadWeek() {
   document.getElementById("count-once").textContent = upcoming.length;
   document.getElementById("count-week").textContent = recurring.length;
 
-  const onceBox = document.getElementById("once-list");
-  onceBox.innerHTML = "";
-  if (!upcoming.length) onceBox.append(el("div", "empty", 'No one-time routines yet. Choose "On a specific date" in the form above to plan one.'));
-  upcoming.forEach(r => {
+  onceRoutines = upcoming;
+  renderOnce();
+
+  weekRoutines = recurring;
+  renderWeek();
+}
+
+// "Your week": pick a day and see which routines run on it.
+let weekRoutines = [];
+let weekDay = nowInTz().dayKey;     // starts on today's weekday
+// "Your week" as a timetable, like a class routine: days across the top, start times down the side.
+// Click a routine to edit it.
+function timetable(routines) {
+  const todayKey = nowInTz().dayKey, nowISO = nowInTz().iso;
+  const runsOn = (r, d) => r.repeat === "daily" || r.repeat.includes(d);
+  // a routine that gave its slot to another one on this weekday is not shown there
+  const yields = (r, d) => (r.paused_ranges || []).some(p => p.days && p.days.includes(d) && (!p.to || p.to > nowISO));
+  const times = [...new Set(routines.map(r => r.time))].sort();
+
+  const head = el("thead"), hr = el("tr");
+  const corner = el("th", "", "Time");
+  corner.scope = "col";
+  hr.append(corner);
+  DAYS.forEach(d => {
+    const th = el("th", d === todayKey ? "tt-today" : "", cap(d));
+    th.scope = "col";
+    th.title = FULL[d] + (d === todayKey ? " (today)" : "");
+    hr.append(th);
+  });
+  head.append(hr);
+
+  const body = el("tbody");
+  times.forEach(t => {
+    const tr = el("tr");
+    const th = el("th", "tt-time", t);
+    th.scope = "row";
+    tr.append(th);
+    DAYS.forEach(d => {
+      const td = el("td", d === todayKey ? "tt-today" : "");
+      const here = routines.filter(r => r.time === t && runsOn(r, d) && !yields(r, d));
+      if (!here.length) td.append(el("span", "tt-free", "\u2013"));
+      here.forEach(r => {
+        const b = el("button", "tt-cell " + catClass(r.category) + (r.paused ? " paused" : ""));
+        b.type = "button";
+        b.title = "Edit " + r.title;
+        b.setAttribute("aria-label", r.title + ", " + FULL[d] + ", " + timeSpan(r) + ". Edit");
+        b.append(el("span", "tt-title", r.title), el("span", "tt-range", timeSpan(r)));
+        b.addEventListener("click", () => startEdit(r));
+        td.append(b);
+      });
+      tr.append(td);
+    });
+    body.append(tr);
+  });
+
+  const table = el("table", "tt");
+  table.append(head, body);
+  const wrap = el("div", "tablewrap");
+  wrap.append(table);
+  return [wrap, el("p", "tt-hint", "Click a routine to edit it. Switch to List to pause or delete.")];
+}
+
+// One-time routines, as a list or a table.
+function renderOnce() {
+  const box = document.getElementById("once-list");
+  box.innerHTML = "";
+  if (!onceRoutines.length) {
+    box.append(el("div", "empty", 'No one-time routines yet. Choose "On a specific date" in the form above to plan one.'));
+    return;
+  }
+  if (viewMode === "table") {
+    box.append(makeTable("once", ["Date", "Time", "Routine", "Category", "When", "~Actions"], onceRoutines.map(r => ({
+      cls: catClass(r.category) + (r.paused ? " paused" : ""),
+      cells: [["c-time", niceDate(r.date)], ["c-time", timeSpan(r)], ["c-title", titleCell(r)], ["c-cat", catCell(r)],
+              ["c-when", el("span", "tagwhen", whenText(r.date))], ["c-acts", actionButtons(r)]],
+    }))));
+    return;
+  }
+  onceRoutines.forEach(r => {
     const row = el("div", "pebble " + catClass(r.category) + (r.paused ? " paused" : ""));
     const info = el("div");
     info.append(el("div", "ttl", r.title));
@@ -1036,16 +1436,10 @@ async function loadWeek() {
     pausedTag(meta, r);
     info.append(meta);
     row.append(info, actionButtons(r));
-    onceBox.append(row);
+    box.append(row);
   });
-
-  weekRoutines = recurring;
-  renderWeek();
 }
 
-// "Your week": pick a day and see which routines run on it.
-let weekRoutines = [];
-let weekDay = nowInTz().dayKey;     // starts on today's weekday
 function renderWeek() {
   const todayKey = nowInTz().dayKey;
   const runsOn = (r, d) => r.repeat === "daily" || r.repeat.includes(d);
@@ -1062,11 +1456,16 @@ function renderWeek() {
     b.addEventListener("click", () => { weekDay = d; renderWeek(); });
     seg.append(b);
   });
+  seg.hidden = viewMode === "table";                      // the timetable shows every day, so no day buttons
 
   const box = document.getElementById("week");
   box.innerHTML = "";
   if (!weekRoutines.length) {
     box.append(el("div", "empty", "No repeating routines yet. Fill in the form above to add your first one."));
+    return;
+  }
+  if (viewMode === "table") {
+    box.append(...timetable(weekRoutines));
     return;
   }
   const list = weekRoutines.filter(r => runsOn(r, weekDay)).sort((a, b) => a.time.localeCompare(b.time));
@@ -1282,6 +1681,7 @@ async function loadStats() {
   const s = await (await api("/api/stats" + (catFilter ? "?" + catQuery() : ""))).json();
   streak = s.streak;
   renderSummary();
+  renderSide();
 
   const last7 = s.days.slice(-7);
   const due7 = last7.reduce((a, d) => a + d.due, 0), done7 = last7.reduce((a, d) => a + d.done, 0);
@@ -1616,7 +2016,7 @@ document.getElementById("rem-test").addEventListener("click", () => {
   else document.getElementById("rem-status").textContent = 'Turn on reminders first, and allow notifications when the browser asks.';
 });
 remStatus();
-setInterval(checkReminders, 30000);
+setInterval(() => { checkReminders(); renderSide(); }, 30000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { renderHeaderDate(); loadToday(); } });
 
 /* ---------- account settings ---------- */
@@ -1703,6 +2103,20 @@ document.getElementById("del-btn").addEventListener("click", async () => {
   if (!res.ok) { setMsg("del-msg", (await res.json()).error || "Could not delete the account."); return; }
   location.href = "/login";
 });
+
+function syncViewButtons() {
+  document.querySelectorAll(".viewseg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === viewMode)));
+}
+function setView(mode) {
+  viewMode = mode;
+  ls.set("dayloop-view", mode);
+  syncViewButtons();
+  renderToday();
+  renderOnce();
+  renderWeek();
+}
+document.querySelectorAll(".viewseg button").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
+syncViewButtons();
 
 async function logout() {
   await fetch("/api/logout", { method:"POST" });
