@@ -285,7 +285,6 @@
   .nrow:first-child { padding-top:0; }
   .nrow:last-child { border-bottom:none; padding-bottom:0; }
   .nrow .nd { color:var(--muted); white-space:nowrap; min-width:96px; font-variant-numeric:tabular-nums; }
-  .exportrow { margin-top:26px; }
 
   .subseg { display:inline-flex; gap:2px; padding:3px; background:var(--soft); border-radius:99px; margin-bottom:22px; flex-wrap:wrap; }
   .subseg button { background:none; border:none; padding:6px 16px; border-radius:99px; font:inherit; font-size:14px;
@@ -529,6 +528,51 @@
   .now-sub.warn { color:var(--danger); margin-top:6px; font-weight:600; }
   .side-add { margin-top:auto; width:100%; }
 
+  /* header: the reminders pop-up next to the profile */
+  .rem-wrap { position:relative; }
+  #rem-btn { position:relative; }
+  #rem-btn.on::after { content:""; position:absolute; top:6px; right:7px; width:8px; height:8px; border-radius:50%;
+                       background:var(--lilac); border:2px solid var(--panel); }
+  .rem-pop { position:absolute; right:0; top:calc(100% + 10px); width:min(340px, 88vw); z-index:40; padding:18px;
+             background:var(--card-hover); border-radius:8px; box-shadow:0 16px 40px rgba(0,0,0,.5); }
+  .rem-title { font-weight:800; font-size:17px; margin-bottom:6px; }
+  .rem-actions { display:flex; flex-direction:column; gap:10px; margin-top:14px; }
+  .rem-pop #rem-lead { width:100%; background:var(--panel); }
+  .rem-pop .btn, .rem-pop .btn-ghost { width:100%; }
+
+  /* profile page */
+  .acct-head { display:flex; align-items:center; gap:24px; padding:8px 0 32px; flex-wrap:wrap; }
+  .acct-avatar { width:104px; height:104px; flex:none; border-radius:50%; background:var(--lilac); color:var(--on-lilac);
+                 display:grid; place-items:center; font-size:46px; font-weight:800; box-shadow:0 8px 24px rgba(0,0,0,.35); }
+  .acct-id { flex:1; min-width:200px; }
+  .acct-kicker { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+  .acct-name { font-size:clamp(28px, 4vw, 48px); font-weight:800; letter-spacing:-.03em; line-height:1.1; margin:4px 0 8px; }
+  .acct-meta { color:var(--muted); font-size:14.5px; display:flex; flex-wrap:wrap; gap:4px 18px; }
+  .set-row { display:grid; grid-template-columns:minmax(200px, 280px) minmax(0, 1fr); gap:16px 40px; padding:28px 0;
+             border-top:1px solid var(--line); }
+  .set-intro h3 { margin:0 0 6px; font-size:17px; font-weight:700; }
+  .set-intro p { margin:0; color:var(--muted); font-size:14px; line-height:1.55; }
+  .set-stack { display:flex; flex-direction:column; gap:16px; }
+  .danger-row .set-intro h3 { color:var(--danger); }
+  .themeseg { display:inline-flex; gap:8px; }
+  .themeseg button { background:var(--soft); color:var(--ink); border:none; padding:7px 20px; border-radius:99px;
+                     font:inherit; font-size:14px; font-weight:500; cursor:pointer; transition:background .18s ease, color .18s ease; }
+  .themeseg button:hover { background:var(--card-hover); }
+  .themeseg button[aria-pressed="true"] { background:var(--sel-bg); color:var(--sel-fg); font-weight:600; }
+  @media (max-width:760px) {
+    .set-row { grid-template-columns:1fr; }
+    .acct-avatar { width:72px; height:72px; font-size:32px; }
+  }
+
+  /* past weeks / months / years */
+  .hrow { display:grid; grid-template-columns:1fr auto; gap:8px 16px; align-items:baseline; width:100%; text-align:left;
+          padding:12px 14px; border:none; background:none; border-radius:8px; cursor:pointer; color:var(--ink); font:inherit; }
+  .hrow:hover, .hrow.on { background:var(--card-hover); }
+  .hrow .hname { font-weight:600; }
+  .hrow .hname small { margin-left:10px; font-size:12.5px; font-weight:500; color:var(--muted); }
+  .hrow .rbar { grid-column:1 / -1; }
+  .hrow.on .hname::before { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--lilac); margin-right:10px; }
+
   /* Motion and button polish */
   .btn, .btn-ghost, .chipbtn, .fchip, .textbtn, .seg button, .subseg button, .check, .noteinput {
     transition:background .18s ease, color .18s ease, border-color .18s ease, box-shadow .18s ease, transform .12s ease; }
@@ -618,7 +662,25 @@
       DayLoop
     </div>
     <div class="who">
-      <button class="avatar" id="avatar" type="button" title="Account settings" aria-label="Account settings">?</button>
+      <button class="avatar" id="avatar" type="button" title="Profile" aria-label="Profile">?</button>
+      <div class="rem-wrap">
+        <button class="chipbtn" id="rem-btn" type="button" title="Reminders" aria-label="Reminders" aria-haspopup="dialog" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></button>
+        <div class="rem-pop" id="rem-pop" role="dialog" aria-label="Reminders" hidden>
+          <div class="rem-title">Reminders</div>
+          <p class="hint nomargin" id="rem-status"></p>
+          <div class="rem-actions">
+            <button class="btn" id="rem-toggle" type="button">Turn on reminders</button>
+            <select id="rem-lead" aria-label="When to remind you">
+              <option value="0">At the start time</option>
+              <option value="5">5 minutes before</option>
+              <option value="10">10 minutes before</option>
+              <option value="15">15 minutes before</option>
+              <option value="30">30 minutes before</option>
+            </select>
+            <button class="btn-ghost" id="rem-test" type="button">Send a test</button>
+          </div>
+        </div>
+      </div>
       <button class="chipbtn" id="theme-btn" type="button">Dark mode</button>
       <button class="chipbtn" type="button" onclick="logout()" aria-label="Sign out" title="Sign out"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>
     </div>
@@ -721,66 +783,95 @@
       <div class="stack week" id="week"></div>
     </div>
 
-    <div class="listhead"><h2>Reminders</h2></div>
-    <div class="sheet">
-      <p class="hint nomargin" id="rem-status"></p>
-      <div class="formrow">
-        <button class="btn" id="rem-toggle" type="button">Turn on reminders</button>
-        <select id="rem-lead" aria-label="When to remind you">
-          <option value="0">At the start time</option>
-          <option value="5">5 minutes before</option>
-          <option value="10">10 minutes before</option>
-          <option value="15">15 minutes before</option>
-          <option value="30">30 minutes before</option>
-        </select>
-        <button class="btn-ghost" id="rem-test" type="button">Send a test</button>
-      </div>
-    </div>
   </section>
 
   <!-- ACCOUNT -->
   <section class="tab" id="tab-account" hidden>
-    <div class="sheet">
-      <h2>Profile</h2>
-      <div class="grid2">
-        <div class="field"><label for="acc-name">Name</label>
-          <input type="text" id="acc-name" maxlength="60" autocomplete="name"></div>
-        <div class="field"><label for="acc-email">Email</label>
-          <input type="text" id="acc-email" inputmode="email" maxlength="120" autocomplete="email"></div>
+    <div class="acct-head">
+      <div class="acct-avatar" id="acct-avatar" aria-hidden="true">?</div>
+      <div class="acct-id">
+        <div class="acct-kicker">Profile</div>
+        <h2 class="acct-name" id="acct-name-show">Your account</h2>
+        <div class="acct-meta" id="acct-meta"></div>
       </div>
-      <div class="field">
-        <label for="acc-tz">Time zone</label>
-        <select id="acc-tz"></select>
-        <p class="hint" id="tz-hint"></p>
+      <button class="btn-ghost" type="button" onclick="logout()">Sign out</button>
+    </div>
+
+    <div class="set-row">
+      <div class="set-intro">
+        <h3>Personal information</h3>
+        <p>Your name appears in the greeting at the top of every page. Your email is what you use to sign in.</p>
       </div>
-      <div class="formrow">
-        <button class="btn" id="acc-save" type="button">Save changes</button>
-        <span class="msg" id="acc-msg" role="alert"></span>
+      <div class="sheet">
+        <div class="grid2">
+          <div class="field"><label for="acc-name">Full name</label>
+            <input type="text" id="acc-name" maxlength="60" autocomplete="name"></div>
+          <div class="field"><label for="acc-email">Email address</label>
+            <input type="text" id="acc-email" inputmode="email" maxlength="120" autocomplete="email"></div>
+        </div>
+        <div class="formrow">
+          <button class="btn" id="acc-save" type="button">Save changes</button>
+          <span class="msg" id="acc-msg" role="alert"></span>
+        </div>
       </div>
     </div>
 
-    <div class="listhead"><h2>Password</h2></div>
-    <div class="sheet">
-      <div class="grid2">
-        <div class="field"><label for="pw-current">Current password</label>
-          <input type="password" id="pw-current" autocomplete="current-password"></div>
-        <div class="field"><label for="pw-new">New password</label>
-          <input type="password" id="pw-new" autocomplete="new-password" placeholder="At least 6 characters"></div>
+    <div class="set-row">
+      <div class="set-intro">
+        <h3>Preferences</h3>
+        <p>Pick your time zone so each day starts at the right moment for you, and choose how DayLoop looks.</p>
       </div>
-      <div class="formrow">
-        <button class="btn" id="pw-save" type="button">Change password</button>
-        <span class="msg" id="pw-msg" role="alert"></span>
+      <div class="set-stack">
+        <div class="sheet">
+          <label for="acc-tz">Time zone</label>
+          <select id="acc-tz"></select>
+          <p class="hint" id="tz-hint"></p>
+          <div class="formrow">
+            <button class="btn" id="tz-save" type="button">Save time zone</button>
+            <span class="msg" id="tz-msg" role="alert"></span>
+          </div>
+        </div>
+        <div class="sheet">
+          <div class="lbl">Appearance</div>
+          <div class="themeseg" id="theme-seg" role="group" aria-label="Theme">
+            <button type="button" data-theme-set="dark" aria-pressed="true">Dark</button>
+            <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+          </div>
+        </div>
       </div>
     </div>
 
-    <div class="listhead"><h2>Delete account</h2></div>
-    <div class="sheet danger">
-      <p class="hint nomargin">This permanently deletes your account with all of your routines, notes and history. It cannot be undone. You may want to export your history first from Reports.</p>
-      <div class="field narrow"><label for="del-pw">Your password</label>
-        <input type="password" id="del-pw" autocomplete="current-password"></div>
-      <div class="formrow">
-        <button class="btn btn-danger" id="del-btn" type="button">Delete my account</button>
-        <span class="msg" id="del-msg" role="alert"></span>
+    <div class="set-row">
+      <div class="set-intro">
+        <h3>Password</h3>
+        <p>Use at least 6 characters. You stay signed in on this device after changing it.</p>
+      </div>
+      <div class="sheet">
+        <div class="grid2">
+          <div class="field"><label for="pw-current">Current password</label>
+            <input type="password" id="pw-current" autocomplete="current-password"></div>
+          <div class="field"><label for="pw-new">New password</label>
+            <input type="password" id="pw-new" autocomplete="new-password" placeholder="At least 6 characters"></div>
+        </div>
+        <div class="formrow">
+          <button class="btn" id="pw-save" type="button">Change password</button>
+          <span class="msg" id="pw-msg" role="alert"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="set-row danger-row">
+      <div class="set-intro">
+        <h3>Delete account</h3>
+        <p>Permanently remove your account with all of its routines, notes and history. This cannot be undone.</p>
+      </div>
+      <div class="sheet danger">
+        <div class="field narrow"><label for="del-pw">Confirm with your password</label>
+          <input type="password" id="del-pw" autocomplete="current-password"></div>
+        <div class="formrow">
+          <button class="btn btn-danger" id="del-btn" type="button">Delete my account</button>
+          <span class="msg" id="del-msg" role="alert"></span>
+        </div>
       </div>
     </div>
   </section>
@@ -817,7 +908,6 @@
         <div class="sheet" id="notes-box"></div>
       </div>
 
-      <div class="exportrow"><a class="chipbtn" href="/api/export.csv" download>Export history (CSV)</a></div>
     </div>
 
     <div id="rep-summary" hidden>
@@ -833,6 +923,9 @@
       <div id="s-insights"></div>
       <div class="listhead"><h2>How each routine went</h2></div>
       <div class="sheet" id="s-routines"></div>
+      <div class="listhead"><h2 id="s-history-title">Past periods</h2></div>
+      <p class="note" id="s-history-note">Only periods with data are listed. Pick one to open it.</p>
+      <div class="sheet" id="s-history"></div>
     </div>
   </section>
   </div>
@@ -945,13 +1038,15 @@ function applyThemeButton() {
   tb.setAttribute("aria-label", label);
   tb.title = label;
   document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#000000" : "#ededed");
+  document.querySelectorAll("#theme-seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.themeSet === (dark ? "dark" : "light"))));
 }
-document.getElementById("theme-btn").addEventListener("click", () => {
-  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  document.documentElement.dataset.theme = next;
-  ls.set("dayloop-theme", next);
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  ls.set("dayloop-theme", t);
   applyThemeButton();
-});
+}
+document.getElementById("theme-btn").addEventListener("click", () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+document.querySelectorAll("#theme-seg button").forEach(b => b.addEventListener("click", () => setTheme(b.dataset.themeSet)));
 applyThemeButton();
 
 /* ---------- navigation ---------- */
@@ -1735,6 +1830,32 @@ function periodTitle(s) {
     : a.toLocaleDateString(undefined, { ...short, year: "numeric" }) + " to " + b.toLocaleDateString(undefined, { ...short, year: "numeric" });
 }
 
+// The list of past periods that have data. Picking one opens it.
+function drawHistory(box, s, noun) {
+  box.innerHTML = "";
+  document.getElementById("s-history-title").textContent = "Past " + noun + "s";
+  s.history.forEach(h => {
+    const row = el("button", "hrow" + (h.offset === s.offset ? " on" : ""));
+    row.type = "button";
+    const name = el("span", "hname", periodTitle({ period: s.period, start: h.start, end: h.end }));
+    const tag = h.offset === 0 ? "This " + noun : h.offset === -1 ? "Last " + noun : "";
+    if (tag) name.append(el("small", "", tag));
+    const rate = h.rate || 0;
+    const num = el("span", "rnum");
+    num.append(h.done + " of " + h.due + " done, ", el("b", "", rate + "%"));
+    const bar = el("div", "rbar");
+    const fill = el("span");
+    fill.style.width = rate + "%";
+    fill.style.background = tier(rate).color;
+    bar.append(fill);
+    row.append(name, num, bar);
+    row.setAttribute("aria-label", periodTitle({ period: s.period, start: h.start, end: h.end }) + ", " + rate + " percent");
+    row.addEventListener("click", () => { repOffset = h.offset; loadSummary(); window.scrollTo({ top: 0, behavior: "smooth" }); });
+    box.append(row);
+  });
+  if (s.history.length < 2) box.append(el("p", "note", "Earlier " + noun + "s will show up here once you have more history."));
+}
+
 async function loadSummary() {
   const req = ++sumReq;
   const url = "/api/summary?period=" + repPeriod + "&offset=" + repOffset + (catFilter ? "&" + catQuery() : "");
@@ -1788,6 +1909,7 @@ async function loadSummary() {
   lines.push(routineLine(s.routines));
   drawInsights(document.getElementById("s-insights"), lines);
   drawRoutineRates(document.getElementById("s-routines"), s.routines, "No routines were scheduled in this " + noun + ".");
+  drawHistory(document.getElementById("s-history"), s, noun);
 }
 
 /* ---------- the routine form ---------- */
@@ -1984,6 +2106,7 @@ function checkReminders() {
 }
 
 function remStatus() {
+  document.getElementById("rem-btn").classList.toggle("on", remindOn());   // a dot on the bell while reminders are on
   const st = document.getElementById("rem-status"), btn = document.getElementById("rem-toggle");
   if (!("Notification" in window)) {
     st.textContent = "This browser does not support notifications.";
@@ -2016,6 +2139,13 @@ document.getElementById("rem-test").addEventListener("click", () => {
   else document.getElementById("rem-status").textContent = 'Turn on reminders first, and allow notifications when the browser asks.';
 });
 remStatus();
+{ // the pop-up opens from the bell and closes on a click elsewhere or Esc
+  const btn = document.getElementById("rem-btn"), pop = document.getElementById("rem-pop");
+  const setOpen = open => { pop.hidden = !open; btn.setAttribute("aria-expanded", String(open)); };
+  btn.addEventListener("click", () => setOpen(pop.hidden));
+  document.addEventListener("click", e => { if (!pop.hidden && !pop.contains(e.target) && !btn.contains(e.target)) setOpen(false); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !pop.hidden) { setOpen(false); btn.focus(); } });
+}
 setInterval(() => { checkReminders(); renderSide(); }, 30000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { renderHeaderDate(); loadToday(); } });
 
@@ -2056,15 +2186,29 @@ function updateTzHint() {
     hint.append(b);
   }
 }
+// The header of the profile page: initial, name, and a line of facts.
+function renderAccountHead(a) {
+  document.getElementById("acct-avatar").textContent = String(a.name).trim().charAt(0).toUpperCase() || "?";
+  document.getElementById("acct-name-show").textContent = a.name;
+  const meta = document.getElementById("acct-meta");
+  meta.innerHTML = "";
+  meta.append(el("span", "", a.email));
+  if (a.member_since) {
+    meta.append(el("span", "", "Member since " + new Date(a.member_since + "T12:00:00").toLocaleDateString(undefined, { month: "long", year: "numeric" })));
+  }
+  meta.append(el("span", "", a.timezone));
+}
+
 async function loadAccount() {
   const res = await api("/api/account");
   if (!res.ok) return;
   const a = await res.json();
+  renderAccountHead(a);
   document.getElementById("acc-name").value = a.name;
   document.getElementById("acc-email").value = a.email;
   fillZones(a.timezone);
   updateTzHint();
-  ["acc-msg", "pw-msg", "del-msg"].forEach(id => setMsg(id, ""));
+  ["acc-msg", "tz-msg", "pw-msg", "del-msg"].forEach(id => setMsg(id, ""));
   ["pw-current", "pw-new", "del-pw"].forEach(id => { document.getElementById(id).value = ""; });
 }
 document.getElementById("acc-tz").addEventListener("change", updateTzHint);
@@ -2074,14 +2218,24 @@ document.getElementById("acc-save").addEventListener("click", async () => {
   const res = await api("/api/account", jsonReq("PUT", {
     name: document.getElementById("acc-name").value,
     email: document.getElementById("acc-email").value,
-    timezone: document.getElementById("acc-tz").value,
   }));
   const data = await res.json();
   if (!res.ok) { setMsg("acc-msg", data.error || "Could not save your changes."); return; }
+  renderGreeting(data.name);
+  renderAccountHead(data);
+  setMsg("acc-msg", "Saved.", true);
+});
+
+document.getElementById("tz-save").addEventListener("click", async () => {
+  setMsg("tz-msg", "");
+  const res = await api("/api/account", jsonReq("PUT", { timezone: document.getElementById("acc-tz").value }));
+  const data = await res.json();
+  if (!res.ok) { setMsg("tz-msg", data.error || "Could not save the time zone."); return; }
   userTz = data.timezone;
   renderGreeting(data.name);
   renderHeaderDate();
-  setMsg("acc-msg", "Saved.", true);
+  renderAccountHead(data);
+  setMsg("tz-msg", "Saved.", true);
   refresh();
 });
 

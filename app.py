@@ -1,5 +1,3 @@
-import csv
-import io
 import os
 import re
 import uuid
@@ -8,7 +6,7 @@ from functools import wraps
 
 from bson import ObjectId
 from bson.errors import InvalidId
-from flask import (Flask, Response, jsonify, redirect, render_template, request,
+from flask import (Flask, jsonify, redirect, render_template, request,
                    send_from_directory, session)
 from pymongo import MongoClient
 from pymongo.errors import DuplicateKeyError
@@ -267,6 +265,11 @@ def me():
 
 
 # ---------- account settings ----------
+def member_since(user):
+    created = user.get("created_at")
+    return created.date().isoformat() if created else None
+
+
 def account_user():
     """The logged-in user's document, or None (and the session is cleared) if it no longer exists."""
     try:
@@ -284,7 +287,7 @@ def get_account():
     user = account_user()
     if not user:
         return jsonify({"error": "login required"}), 401
-    return jsonify({"name": user["name"], "email": user["email"],
+    return jsonify({"name": user["name"], "email": user["email"], "member_since": member_since(user),
                     "timezone": user.get("timezone") or DEFAULT_TZ, "timezone_set": bool(user.get("timezone"))})
 
 
@@ -326,7 +329,7 @@ def update_account():
     if "timezone" in change:
         session["tz"] = change["timezone"]
     user.update(change)
-    return jsonify({"name": user["name"], "email": user["email"],
+    return jsonify({"name": user["name"], "email": user["email"], "member_since": member_since(user),
                     "timezone": user.get("timezone") or DEFAULT_TZ, "timezone_set": bool(user.get("timezone")),
                     "today": today_local().isoformat()})
 
@@ -793,35 +796,6 @@ def delete_routine(routine_id):
     return jsonify({"deleted": routine_id})
 
 
-# ---------- export ----------
-def safe_cell(value):
-    """Stop spreadsheet programs from treating text as a formula."""
-    s = str(value or "")
-    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
-
-
-@app.route("/api/export.csv")
-@login_required
-def export_csv():
-    uid = session["user_id"]
-    mine = {str(r["_id"]): r for r in routines.find({"user_id": uid})}
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(["date", "routine", "category", "status", "steps", "note", "logged_at"])
-    for l in logs.find({"user_id": uid}).sort("date", 1):
-        r = mine.get(l["routine_id"])
-        if not r:
-            continue
-        logged = l["completed_at"].isoformat(timespec="seconds") if l.get("completed_at") else ""
-        step_ids = {st["id"] for st in r.get("steps") or []}
-        got = len(step_ids) if l.get("status") == "done" else len(step_ids & set(l.get("steps_done", [])))
-        writer.writerow([l["date"], safe_cell(r["title"]), safe_cell(r.get("category", "general")),
-                         l.get("status", ""), f"{got}/{len(step_ids)}" if step_ids else "",
-                         safe_cell(l.get("note", "")), logged])
-    return Response("\ufeff" + buf.getvalue(), mimetype="text/csv",
-                    headers={"Content-Disposition": "attachment; filename=dayloop-history.csv"})
-
-
 # ---------- progress ----------
 # ---------- progress helpers (shared by /api/stats and /api/summary) ----------
 def load_history(uid):
@@ -1095,6 +1069,22 @@ def summarize_range(mine, done_by_day, skipped_by_day, start, end, today, now_hh
     }
 
 
+def period_history(period, mine, done_by_day, skipped_by_day, today, now_hhmm, earliest):
+    """The periods (weeks, months or years), newest first, that have data: the current one and every earlier
+    one with at least one scheduled routine. Used for the list of past periods you can open."""
+    look_back = {"week": 104, "month": 36, "year": 10}[period]
+    out = []
+    for off in range(0, -look_back - 1, -1):
+        start, end = period_bounds(period, off, today)
+        if earliest is None or end < earliest:
+            break   # before the first routine existed, so nothing earlier can have data
+        r = summarize_range(mine, done_by_day, skipped_by_day, start, end, today, now_hhmm)
+        if r["due"] > 0 or off == 0:
+            out.append({"offset": off, "start": start.isoformat(), "end": end.isoformat(),
+                        "due": r["due"], "done": r["done"], "rate": r["rate"]})
+    return out
+
+
 @app.route("/api/summary")
 @login_required
 def summary():
@@ -1118,10 +1108,12 @@ def summary():
     current = summarize_range(mine, done_by_day, skipped_by_day, start, end, today, now_hhmm)
     previous = summarize_range(mine, done_by_day, skipped_by_day, prev_start, prev_end, today, now_hhmm)
     earliest = min((r["created_at"].date() for r in mine), default=None)
+    history = period_history(period, mine, done_by_day, skipped_by_day, today, now_hhmm, earliest)
 
     result = {"period": period, "offset": offset, "today": today.isoformat(),
               "start": start.isoformat(), "end": end.isoformat(), "in_progress": end >= today,
-              "has_prev": earliest is not None and earliest < start,
+              "has_prev": any(h["offset"] < offset and h["due"] > 0 for h in history),   # an earlier period with data
+              "history": history,
               "prev_rate": previous["rate"], **current}
     if period == "year":
         months = []
